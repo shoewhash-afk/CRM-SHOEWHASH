@@ -9,6 +9,16 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      /* Tema guardado en este equipo: se aplica antes de pintar para no parpadear.
+         Sin elección guardada, manda el modo del sistema (prefers-color-scheme). */
+      (function () {
+        try {
+          var t = window.localStorage.getItem("sw437_theme");
+          if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
+        } catch (e) { /* sin almacenamiento: sigue el sistema */ }
+      })();
+    </script>
     <style>
       :root {
         color-scheme: light;
@@ -53,6 +63,47 @@
           --shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
         }
       }
+      /* Elección manual (botón de tema): gana sobre el modo del sistema */
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #081c2e;
+        --bg-veil: rgba(8, 28, 46, 0.93);
+        --surface: #0f2c44;
+        --surface-2: #163a57;
+        --ink: #eaf5fb;
+        --muted: #9dbfd3;
+        --line: #234a66;
+        --accent: #2fb0e6;
+        --accent-strong: #6fd1f7;
+        --accent-soft: #123550;
+        --green: #4cc06e;
+        --green-soft: #173324;
+        --red: #ff8a7a;
+        --red-soft: #3a1d18;
+        --amber: #f2c14e;
+        --amber-soft: #3a2f10;
+        --shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #eaf5fa;
+        --bg-veil: rgba(234, 245, 250, 0.94);
+        --surface: #ffffff;
+        --surface-2: #e3f2f9;
+        --ink: #102f49;
+        --muted: #5d7d90;
+        --line: #bcdff0;
+        --accent: #0f87bd;
+        --accent-strong: #0b4f74;
+        --accent-soft: #d9eef9;
+        --green: #1e7a3c;
+        --green-soft: #e2f2e6;
+        --red: #b3261e;
+        --red-soft: #fbe7e4;
+        --amber: #9a6a00;
+        --amber-soft: #fdf0d3;
+        --shadow: 0 10px 28px rgba(11, 79, 116, 0.12);
+      }
       html, body { margin: 0; padding: 0; }
       body {
         font-family: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -95,6 +146,15 @@
       .brand { font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: 1.55rem; color: #fff; line-height: 1; }
       .brand small { color: #d9f2fd; font-size: 1.05rem; font-weight: 600; }
       .brandsub { color: rgba(255, 255, 255, 0.88); font-size: 0.85rem; margin-left: auto; }
+      .theme-btn {
+        margin-left: 0.6rem; flex: 0 0 auto; align-self: center;
+        width: 2.6rem; height: 2.6rem; min-height: 2.6rem; padding: 0;
+        display: inline-flex; align-items: center; justify-content: center;
+        background: rgba(255, 255, 255, 0.16); border: 1px solid rgba(255, 255, 255, 0.5);
+        border-radius: 999px; color: #fff; cursor: pointer;
+      }
+      .theme-btn:hover { background: rgba(255, 255, 255, 0.3); }
+      .theme-btn svg { width: 20px; height: 20px; display: block; }
       .tabs { display: flex; gap: 0.25rem; margin-top: 0.45rem; overflow-x: auto; scrollbar-width: none; }
       @media (max-width: 640px) { .tabs { flex-wrap: wrap; overflow-x: visible; } }
       .tabs::-webkit-scrollbar { display: none; }
@@ -278,6 +338,7 @@
           <div class="brandrow">
             <div class="brand">437 <small>SHOE WASH</small></div>
             <div class="brandsub">WhatsApp 437-103-9663 · @437.shoewash</div>
+            <button class="theme-btn" id="btn-theme" type="button" aria-label="Cambiar a modo oscuro"></button>
           </div>
           <nav class="tabs" role="tablist" aria-label="Secciones del CRM">
             <button class="tab" role="tab" data-view="pedidos" aria-selected="true">Pedidos</button>
@@ -411,6 +472,17 @@
             <h2>Fondo de la app</h2>
             <p class="small muted" style="margin-top:0">Pon una imagen de fondo (JPG, PNG, WebP o GIF). Se guarda en este equipo.</p>
             <div id="bg-zone"></div>
+          </div>
+
+          <div class="card">
+            <h2>Sincronización con OneDrive</h2>
+            <p class="small muted" style="margin-top:0">Conecta tu cuenta personal de Microsoft y los datos se sincronizan solos: al abrir, al guardar un cambio, al volver a la pestaña y cada 20 minutos. Gana siempre la versión más reciente; un equipo vacío nunca borra los datos reales.</p>
+            <p id="sync-status" style="font-weight:600">Revisando conexión…</p>
+            <div class="row">
+              <button class="btn primary" id="btn-ms-connect" type="button">Conectar con Microsoft</button>
+              <button class="btn" id="btn-ms-sync" type="button" style="display:none">Sincronizar ahora</button>
+              <button class="btn danger" id="btn-ms-logout" type="button" style="display:none">Desconectar</button>
+            </div>
           </div>
 
           <div class="card">
@@ -1848,6 +1920,344 @@
       resetForm();
       renderOrders();
       if (!storageOK) toast("Este navegador bloquea el guardado: los datos viven solo mientras la página esté abierta. Exporta tu respaldo seguido.");
+    </script>
+    <script>
+      "use strict";
+      /* ============================================================
+         MODO OSCURO MANUAL
+         Botón en la barra superior: alterna claro/oscuro y guarda la
+         elección en este equipo (sw437_theme). Sin elección guardada,
+         se sigue el modo del sistema.
+         ============================================================ */
+      var SVG_MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+      var SVG_SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+      function effectiveTheme() {
+        var t = document.documentElement.getAttribute("data-theme");
+        if (t === "dark" || t === "light") return t;
+        return (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+      }
+      function paintThemeBtn() {
+        var b = document.getElementById("btn-theme");
+        if (!b) return;
+        var dark = effectiveTheme() === "dark";
+        b.innerHTML = dark ? SVG_SUN : SVG_MOON;
+        b.setAttribute("aria-label", dark ? "Cambiar a modo claro" : "Cambiar a modo oscuro");
+        b.title = dark ? "Modo claro" : "Modo oscuro";
+      }
+      document.getElementById("btn-theme").addEventListener("click", function () {
+        var next = effectiveTheme() === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", next);
+        lsSet("sw437_theme", next);
+        paintThemeBtn();
+      });
+      if (window.matchMedia) {
+        var mqTheme = window.matchMedia("(prefers-color-scheme: dark)");
+        var onMqTheme = function () { if (!document.documentElement.getAttribute("data-theme")) paintThemeBtn(); };
+        if (mqTheme.addEventListener) mqTheme.addEventListener("change", onMqTheme);
+        else if (mqTheme.addListener) mqTheme.addListener(onMqTheme);
+      }
+      paintThemeBtn();
+
+      /* ============================================================
+         SINCRONIZACIÓN CON ONEDRIVE (Microsoft Graph, PKCE)
+         Mismo mecanismo y mismo Client ID de Azure que el CRM de
+         Servicios Digitales, pero con archivo propio para 437:
+         approot:/crm_437_data.json (no se mezcla con crm_data.json).
+         Reglas para no perder datos:
+         - Gana la versión con updatedAt más reciente.
+         - Un equipo sin cambios registrados (updatedAt = 0) nunca sube:
+           jamás borra los datos reales de la nube.
+         - Sincroniza al abrir, al guardar (con espera de 2 s), al
+           volver a la pestaña y cada 20 minutos, solo con la pestaña
+           visible y sin recargar la vista si no hay nada nuevo.
+         ============================================================ */
+      var AZURE_CLIENT_ID = "db98472c-4333-4808-b081-a6cec81acd8b";
+      var MS_REDIRECT_URI = window.location.protocol + "//" + window.location.host + window.location.pathname;
+      var MS_SCOPES = "Files.ReadWrite.AppFolder offline_access";
+      var MS_AUTHORITY = "https://login.microsoftonline.com/consumers";
+      var ONEDRIVE_FILE_437 = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/crm_437_data.json:/content";
+      var SYNC_INTERVAL_MS = 20 * 60 * 1000; // 20 minutos
+      var TK_ACCESS = "sw437_ms_access_token";
+      var TK_REFRESH = "sw437_ms_refresh_token";
+      var TK_EXPIRES = "sw437_ms_expires_at";
+      var KEY_UPDATED = "sw437_updated_at";
+      var KEY_LASTSYNC = "sw437_last_sync";
+
+      var msSignedIn = false;
+      var syncBusy = false;
+      var syncPushTimer = null;
+      var syncPollTimer = null;
+      var lastSyncCheckAt = 0;
+      var applyingCloud = false;
+      var localUpdatedAt = Number(lsGet(KEY_UPDATED) || 0) || 0;
+      var pkceMem = "";
+
+      function setLocalUpdatedAt(v) {
+        localUpdatedAt = v;
+        lsSet(KEY_UPDATED, String(v));
+      }
+      function msDel(k) {
+        if (typeof memStore !== "undefined") delete memStore[k];
+        try { window.localStorage.removeItem(k); } catch (e) { /* sin almacenamiento */ }
+      }
+      function ssSet(k, v) { pkceMem = v; try { window.sessionStorage.setItem(k, v); } catch (e) { /* respaldo en memoria */ } }
+      function ssGet(k) { try { return window.sessionStorage.getItem(k) || pkceMem; } catch (e) { return pkceMem; } }
+
+      /* Cada guardado local marca la hora y programa la subida */
+      var saveStateOrig437 = saveState;
+      saveState = function () {
+        saveStateOrig437();
+        if (applyingCloud) return;
+        setLocalUpdatedAt(Date.now());
+        scheduleSyncPush();
+      };
+      function scheduleSyncPush() {
+        if (!msSignedIn) return;
+        window.clearTimeout(syncPushTimer);
+        syncPushTimer = window.setTimeout(function () { syncCheck437(); }, 2000);
+      }
+
+      function b64url437(buf) {
+        return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      }
+      function sha256437(str) { return crypto.subtle.digest("SHA-256", new TextEncoder().encode(str)); }
+      function randomStr437(len) { var a = new Uint8Array(len); crypto.getRandomValues(a); return b64url437(a.buffer); }
+
+      function startMicrosoftLogin437() {
+        var verifier = randomStr437(64);
+        ssSet("sw437_pkce_verifier", verifier);
+        sha256437(verifier).then(function (hash) {
+          var p = new URLSearchParams({
+            client_id: AZURE_CLIENT_ID, response_type: "code", redirect_uri: MS_REDIRECT_URI,
+            response_mode: "query", scope: MS_SCOPES, code_challenge: b64url437(hash), code_challenge_method: "S256"
+          });
+          window.location.assign(MS_AUTHORITY + "/oauth2/v2.0/authorize?" + p.toString());
+        });
+      }
+      function saveTokens437(tok) {
+        if (tok.access_token) lsSet(TK_ACCESS, tok.access_token);
+        if (tok.refresh_token) lsSet(TK_REFRESH, tok.refresh_token);
+        lsSet(TK_EXPIRES, String(Date.now() + (tok.expires_in || 3600) * 1000));
+      }
+      function clearTokens437() { msDel(TK_ACCESS); msDel(TK_REFRESH); msDel(TK_EXPIRES); }
+      function tokenRequest437(params) {
+        return fetch(MS_AUTHORITY + "/oauth2/v2.0/token", {
+          method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: params
+        }).then(function (res) { return res.json(); }).catch(function () { return {}; });
+      }
+      function exchangeCode437(code) {
+        var body = new URLSearchParams({
+          client_id: AZURE_CLIENT_ID, grant_type: "authorization_code", code: code,
+          redirect_uri: MS_REDIRECT_URI, code_verifier: ssGet("sw437_pkce_verifier") || ""
+        });
+        return tokenRequest437(body).then(function (tok) {
+          if (tok.access_token) { saveTokens437(tok); return true; }
+          return false;
+        });
+      }
+      function ensureFreshToken437() {
+        var expiresAt = parseInt(lsGet(TK_EXPIRES) || "0", 10);
+        if (lsGet(TK_ACCESS) && Date.now() < expiresAt - 60000) return Promise.resolve(true);
+        var refresh = lsGet(TK_REFRESH);
+        if (!refresh) return Promise.resolve(false);
+        var body = new URLSearchParams({
+          client_id: AZURE_CLIENT_ID, grant_type: "refresh_token", refresh_token: refresh, scope: MS_SCOPES
+        });
+        return tokenRequest437(body).then(function (tok) {
+          if (tok.access_token) { saveTokens437(tok); return true; }
+          return false;
+        });
+      }
+      function loadRemote437() {
+        return fetch(ONEDRIVE_FILE_437, { headers: { Authorization: "Bearer " + lsGet(TK_ACCESS) } })
+          .then(function (res) {
+            if (res.status === 404) return null;
+            if (!res.ok) return null;
+            return res.json();
+          })
+          .then(function (data) {
+            if (!data || typeof data !== "object" || !data.state || !Array.isArray(data.state.orders)) return null;
+            return data;
+          })
+          .catch(function () { return null; });
+      }
+      function stateForCloud437() {
+        return {
+          orders: state.orders, expenses: state.expenses, prices: state.prices,
+          caja: state.caja, nextFolio: state.nextFolio
+        };
+      }
+      function pushRemote437() {
+        var payload = { app: "crm-437-shoewash", version: 1, updatedAt: localUpdatedAt, state: stateForCloud437() };
+        return fetch(ONEDRIVE_FILE_437, {
+          method: "PUT",
+          headers: { Authorization: "Bearer " + lsGet(TK_ACCESS), "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        }).then(function (res) { return res.ok; }).catch(function () { return false; });
+      }
+      function applyRemote437(remote) {
+        var localBg = state.bg;
+        applyingCloud = true;
+        state = sanitizeState(remote.state);
+        state.bg = localBg; // el fondo es de este equipo, no se sincroniza
+        setLocalUpdatedAt(Number(remote.updatedAt) || 0);
+        saveState();
+        applyingCloud = false;
+        applyBg();
+        buildServiceChecks();
+        if (typeof updatePreview === "function") updatePreview();
+        // Solo se repinta la vista actual, nada de recarga completa
+        if (currentView === "pedidos") renderOrders();
+        else if (currentView === "clientes") renderClients();
+        else if (currentView === "resumen") renderResumen();
+        else if (currentView === "precios") renderPrecios();
+        else toast("Datos actualizados desde OneDrive");
+      }
+      function markSynced437() {
+        lsSet(KEY_LASTSYNC, String(Date.now()));
+        updateSyncStatus437();
+      }
+      function localHasData437() {
+        return (state.orders && state.orders.length > 0) || (state.expenses && state.expenses.length > 0);
+      }
+      function syncCheck437() {
+        if (!msSignedIn || syncBusy) return Promise.resolve();
+        syncBusy = true;
+        lastSyncCheckAt = Date.now();
+        return ensureFreshToken437().then(function (ok) {
+          if (!ok) { setSignedOut437(); return null; }
+          return loadRemote437();
+        }).then(function (remote) {
+          if (!msSignedIn) return null;
+          var remoteAt = remote ? (Number(remote.updatedAt) || 0) : 0;
+          if (remote && remoteAt > localUpdatedAt) {
+            // La nube trae algo más nuevo: se aplica, nunca al revés
+            applyRemote437(remote);
+            markSynced437();
+            return null;
+          }
+          var remoteHasData = !!(remote && remote.state &&
+            ((remote.state.orders || []).length > 0 || (remote.state.expenses || []).length > 0));
+          if (remote && remoteHasData && !localHasData437()) {
+            // Guarda dura: un equipo vacío NUNCA sube sobre datos reales,
+            // aunque su marca de tiempo sea más nueva (reloj distinto o un
+            // guardado menor antes de conectar). Se aplica la nube.
+            applyRemote437(remote);
+            markSynced437();
+            return null;
+          }
+          if (localUpdatedAt > remoteAt && localUpdatedAt > 0) {
+            // Este equipo trae lo más nuevo: se sube
+            return pushRemote437().then(function (done) { if (done) markSynced437(); });
+          }
+          if (!remote && localUpdatedAt === 0 && localHasData437()) {
+            // Primera subida de un equipo con datos y sin marca de tiempo
+            setLocalUpdatedAt(Date.now());
+            return pushRemote437().then(function (done) { if (done) markSynced437(); });
+          }
+          return null;
+        }).catch(function () { /* sin red: se intenta en el siguiente ciclo */ })
+          .then(function () { syncBusy = false; });
+      }
+      function startSyncPoll437() {
+        if (syncPollTimer) window.clearInterval(syncPollTimer);
+        syncPollTimer = window.setInterval(function () {
+          if (document.visibilityState !== "visible") return; // sin sondeo en segundo plano
+          syncCheck437();
+        }, SYNC_INTERVAL_MS);
+      }
+      function setSignedIn437() {
+        msSignedIn = true;
+        startSyncPoll437();
+        updateSyncStatus437();
+        syncCheck437();
+      }
+      function setSignedOut437() {
+        msSignedIn = false;
+        if (syncPollTimer) { window.clearInterval(syncPollTimer); syncPollTimer = null; }
+        updateSyncStatus437();
+      }
+      function fmtSyncTime437(ts) {
+        try {
+          return new Date(ts).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+        } catch (e) { return ""; }
+      }
+      function updateSyncStatus437() {
+        var st = document.getElementById("sync-status");
+        var bConn = document.getElementById("btn-ms-connect");
+        var bSync = document.getElementById("btn-ms-sync");
+        var bOut = document.getElementById("btn-ms-logout");
+        if (!st || !bConn || !bSync || !bOut) return;
+        if (msSignedIn) {
+          var last = Number(lsGet(KEY_LASTSYNC) || 0) || 0;
+          st.textContent = "Conectado a OneDrive." + (last ? " Última sincronización: " + fmtSyncTime437(last) + "." : " Todavía sin sincronizar desde este equipo.");
+          bConn.style.display = "none";
+          bSync.style.display = "";
+          bOut.style.display = "";
+        } else {
+          st.textContent = "No conectado a OneDrive en este equipo. Los datos se guardan solo aquí.";
+          bConn.style.display = "";
+          bSync.style.display = "none";
+          bOut.style.display = "none";
+        }
+      }
+      document.getElementById("btn-ms-connect").addEventListener("click", function () { startMicrosoftLogin437(); });
+      document.getElementById("btn-ms-sync").addEventListener("click", function () {
+        var btn = this;
+        btn.disabled = true;
+        var old = btn.textContent;
+        btn.textContent = "Sincronizando…";
+        syncCheck437().then(function () {
+          btn.textContent = "Sincronizado ✓";
+          window.setTimeout(function () { btn.textContent = old; btn.disabled = false; }, 2000);
+        });
+      });
+      document.getElementById("btn-ms-logout").addEventListener("click", function () {
+        openModal(function (box) {
+          box.appendChild(el("h2", null, "Desconectar OneDrive"));
+          box.appendChild(el("p", null, "Se desconecta OneDrive solo en este equipo. Los datos quedan guardados aquí y también en OneDrive; la sincronización automática se detiene."));
+          var row = el("div", "row");
+          var b1 = el("button", "btn danger grow", "Sí, desconectar");
+          b1.type = "button";
+          b1.addEventListener("click", function () {
+            clearTokens437();
+            setSignedOut437();
+            closeModal();
+            toast("OneDrive desconectado en este equipo");
+          });
+          var b2 = el("button", "btn grow", "Cancelar");
+          b2.type = "button";
+          b2.addEventListener("click", closeModal);
+          row.appendChild(b1); row.appendChild(b2);
+          box.appendChild(row);
+        });
+      });
+      /* Al volver a la pestaña: revisar (con freno de 45 s para no repetir) */
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible" && msSignedIn && Date.now() - lastSyncCheckAt > 45000) {
+          syncCheck437();
+        }
+      });
+      /* Arranque de la sincronización: canje del código de Microsoft o sesión guardada */
+      (function initSync437() {
+        updateSyncStatus437();
+        var code = null;
+        try { code = new URLSearchParams(window.location.search).get("code"); } catch (e) { code = null; }
+        if (code) {
+          exchangeCode437(code).then(function (ok) {
+            try { window.history.replaceState({}, document.title, MS_REDIRECT_URI); } catch (e) { /* iframe sin permiso */ }
+            if (ok) { setSignedIn437(); toast("Conectado a OneDrive"); }
+            else updateSyncStatus437();
+          });
+          return;
+        }
+        if (lsGet(TK_ACCESS) || lsGet(TK_REFRESH)) {
+          ensureFreshToken437().then(function (ok) {
+            if (ok) setSignedIn437();
+            else { clearTokens437(); setSignedOut437(); }
+          });
+        }
+      })();
     </script>
   </body>
 </html>
