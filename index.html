@@ -234,6 +234,7 @@
       .pill.pending { background: var(--red-soft); color: var(--red); }
       .pill.promo { background: var(--accent-soft); color: var(--accent-strong); }
       .pill.out { background: var(--red-soft); color: var(--red); }
+      .pill.deliv { background: var(--accent-soft); color: var(--accent-strong); }
       .field { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.85rem; }
       .field label { font-weight: 600; font-size: 0.92rem; }
       .field input, .field select, .field textarea {
@@ -383,6 +384,7 @@
             <button class="chip" id="f-all" aria-pressed="true">Todos</button>
             <button class="chip" id="f-due" aria-pressed="false">Por cobrar</button>
             <button class="chip" id="f-paid" aria-pressed="false">Pagados</button>
+            <button class="chip" id="f-undel" aria-pressed="false">Por entregar</button>
             <button class="btn primary" id="btn-new-1" type="button">+ Nuevo pedido</button>
           </div>
           <div id="orders-list"></div>
@@ -624,6 +626,10 @@
           }
           o.freeWashUsed = !!o.freeWashUsed;
           o.freeWashItem = (typeof o.freeWashItem === "number") ? o.freeWashItem : -1;
+          // Entrega independiente del pago: los pedidos viejos traían la
+          // fecha de entrega puesta al cobrar, así que si la tienen ya
+          // quedaron entregados; si no, siguen por entregar en el negocio.
+          if (typeof o.delivered !== "boolean") o.delivered = !!o.deliveryDate;
           // Migración: pedidos viejos traían los servicios a nivel pedido;
           // se reparten a cada artículo según su tipo (como se cobraban).
           o.items.forEach(function (it) {
@@ -787,7 +793,7 @@
         var wid = it.type === "gamuza" ? "limp_gamuza" : (it.type === "gorra" ? "limp_gorra" : "limp");
         return svcs.indexOf(wid) !== -1 || svcs.indexOf("limp_blanq") !== -1;
       }
-      // Otorga los puntos de un pedido ya cobrado (una sola vez por pedido)
+      // Otorga los puntos de un pedido ya cobrado Y entregado (una sola vez por pedido)
       function awardPoints(o) {
         if (o.pointsSettled) return 0;
         var n = 0;
@@ -800,14 +806,23 @@
         }
         return n;
       }
-      // Revierte los puntos ganados (se quitó el cobro o se borró el pedido)
+      // Revierte los puntos ganados (se quitó el cobro o la entrega, o se
+      // borró el pedido). Solo actúa si el pedido sí ganó puntos: un pedido
+      // anterior al programa (settled sin puntos) nunca gana retroactivos.
       function reversePointsEarn(o, note) {
         if (o.pointsSettled && o.pointsEarned > 0) {
           addPointsMovement(clientKey(o.client), o.client, -o.pointsEarned, "reversa", o,
             note || ("Ajuste de puntos del pedido #" + o.folio));
+          o.pointsSettled = false;
+          o.pointsEarned = 0;
         }
-        o.pointsSettled = false;
-        o.pointsEarned = 0;
+      }
+      // Los puntos se ganan SOLO con las dos cosas a la vez: pagado
+      // completo Y entregado. Si falta alguna de las dos, se revierten
+      // los que el pedido ya hubiera ganado.
+      function settlePoints(o, note) {
+        if (orderStatus(o) === "paid" && o.delivered) awardPoints(o);
+        else reversePointsEarn(o, note);
       }
       function redeemPoints(o) {
         addPointsMovement(clientKey(o.client), o.client, -10, "canje", o,
@@ -999,6 +1014,11 @@
         if (st === "partial") return '<span class="pill partial">ABONADO</span>';
         return '<span class="pill pending">POR PAGAR</span>';
       }
+      function deliveryPill(o) {
+        return o.delivered
+          ? '<span class="pill deliv">ENTREGADO</span>'
+          : '<span class="pill partial">POR ENTREGAR</span>';
+      }
       function renderOrders() {
         var q = ($("#q").value || "").trim().toLowerCase();
         var list = state.orders.slice().sort(function (a, b) {
@@ -1009,6 +1029,7 @@
           var st = orderStatus(o);
           if (orderFilter === "due" && st === "paid") return false;
           if (orderFilter === "paid" && st !== "paid") return false;
+          if (orderFilter === "undel" && o.delivered) return false;
           if (!q) return true;
           var hay = (o.client + " " + (o.phone || "") + " #" + o.folio + " " +
             (o.items || []).map(function (i) { return i.brand || ""; }).join(" ") + " " +
@@ -1045,11 +1066,11 @@
         var nameWrap = el("div", "grow");
         nameWrap.appendChild(el("div", "client-name", o.client || "Sin nombre"));
         var meta = el("div", "small muted",
-          "Entrada: " + fmtDate(o.entryDate) + (o.deliveryDate ? " · Entregado: " + fmtDate(o.deliveryDate) : ""));
+          "Entrada: " + fmtDate(o.entryDate) + (o.delivered && o.deliveryDate ? " · Entregado: " + fmtDate(o.deliveryDate) : ""));
         nameWrap.appendChild(meta);
         head.appendChild(nameWrap);
         var pillWrap = el("span");
-        pillWrap.innerHTML = statusPill(o);
+        pillWrap.innerHTML = statusPill(o) + " " + deliveryPill(o);
         head.appendChild(pillWrap);
         card.appendChild(head);
 
@@ -1107,6 +1128,10 @@
           btnAbono.addEventListener("click", function () { openAbonos(o.id); });
           actions.appendChild(btnAbono);
         }
+        var btnDeliv = el("button", "btn sm" + (o.delivered ? " ghost" : " primary"), o.delivered ? "Quitar entregado" : "Marcar entregado");
+        btnDeliv.type = "button";
+        btnDeliv.addEventListener("click", function () { toggleDelivered(o.id); });
+        actions.appendChild(btnDeliv);
         var btnTicket = el("button", "btn sm", "Ticket");
         btnTicket.type = "button";
         btnTicket.addEventListener("click", function () { openTicket(o.id); });
@@ -1131,13 +1156,14 @@
       $("#q").addEventListener("input", renderOrders);
       function setFilter(f, btn) {
         orderFilter = f;
-        ["f-all", "f-due", "f-paid"].forEach(function (id) { document.getElementById(id).setAttribute("aria-pressed", "false"); });
+        ["f-all", "f-due", "f-paid", "f-undel"].forEach(function (id) { document.getElementById(id).setAttribute("aria-pressed", "false"); });
         btn.setAttribute("aria-pressed", "true");
         renderOrders();
       }
       $("#f-all").addEventListener("click", function () { setFilter("all", this); });
       $("#f-due").addEventListener("click", function () { setFilter("due", this); });
       $("#f-paid").addEventListener("click", function () { setFilter("paid", this); });
+      $("#f-undel").addEventListener("click", function () { setFilter("undel", this); });
 
       function findOrder(id) {
         for (var i = 0; i < state.orders.length; i++) if (state.orders[i].id === id) return state.orders[i];
@@ -1149,12 +1175,30 @@
         var saldo = Math.round((o.total - paidAmount(o)) * 100) / 100;
         if (saldo <= 0) return;
         o.payments.push({ amount: saldo, date: todayStr() });
-        o.deliveryDate = todayStr();
-        awardPoints(o);
+        // Cobrar SOLO marca el pago: la entrega se marca aparte con su
+        // propio botón. Los puntos llegan cuando además ya está entregado.
+        settlePoints(o);
         saveState();
-        toast("Pedido #" + o.folio + " cobrado y entregado");
+        toast("Pedido #" + o.folio + " cobrado" + (o.delivered ? "" : " · falta entregarlo"));
         renderOrders();
         openTicket(id);
+      }
+      function toggleDelivered(id) {
+        var o = findOrder(id);
+        if (!o) return;
+        o.delivered = !o.delivered;
+        o.deliveryDate = o.delivered ? todayStr() : null;
+        // Al entregar un pedido ya pagado se ganan sus puntos; al quitar
+        // la entrega se revierten.
+        settlePoints(o, "Se quitó la entrega del pedido #" + o.folio);
+        saveState();
+        renderOrders();
+        if (o.delivered) {
+          toast("Pedido #" + o.folio + " entregado");
+          openTicket(id);
+        } else {
+          toast("Pedido #" + o.folio + " otra vez por entregar");
+        }
       }
       function confirmDeleteOrder(id) {
         var o = findOrder(id);
@@ -1218,10 +1262,10 @@
             del.style.marginLeft = "0.5rem";
             del.addEventListener("click", function () {
               o.payments.splice(idx, 1);
-              if (orderStatus(o) !== "paid") {
-                o.deliveryDate = null;
-                reversePointsEarn(o, "Se quitó un abono del pedido #" + o.folio);
-              }
+              // Quitar un abono solo toca el pago: la entrega queda como
+              // está. Si el pedido deja de estar pagado completo, los
+              // puntos se revierten (se ganan solo pagado Y entregado).
+              settlePoints(o, "Se quitó un abono del pedido #" + o.folio);
               saveState(); openAbonos(id);
               if (currentView === "pedidos") renderOrders();
             });
@@ -1248,8 +1292,10 @@
               if (!isFinite(amt) || amt <= 0) { toast("Escribe una cantidad válida"); return; }
               if (amt > saldo) { toast("El abono no puede pasar de " + money(saldo)); return; }
               o.payments.push({ amount: Math.round(amt * 100) / 100, date: todayStr() });
-              if (orderStatus(o) === "paid" && !o.deliveryDate) o.deliveryDate = todayStr();
-              if (orderStatus(o) === "paid") awardPoints(o);
+              // Completar el pago NO entrega el pedido: la entrega se
+              // marca aparte. Los puntos llegan solo si además ya está
+              // entregado.
+              settlePoints(o);
               saveState();
               toast("Abono registrado");
               if (orderStatus(o) === "paid") { closeModal(); if (currentView === "pedidos") renderOrders(); openTicket(id); }
@@ -1529,7 +1575,7 @@
           o.total = r.total; o.promoNote = r.promos.join(" · ");
           if (needRedeem) { o.freeWashUsed = true; redeemPoints(o); }
           o.freeWashItem = o.freeWashUsed ? r.freeWashLine : -1;
-          if (orderStatus(o) === "paid") awardPoints(o);
+          settlePoints(o);
           saveState();
           toast("Pedido #" + o.folio + " actualizado");
         } else {
@@ -1538,7 +1584,7 @@
             id: uid(),
             folio: state.nextFolio++,
             client: draft.client, phone: draft.phone,
-            entryDate: draft.entryDate, deliveryDate: null,
+            entryDate: draft.entryDate, deliveryDate: null, delivered: false,
             items: draft.items, services: draft.services, express: draft.express,
             total: r.total, promoNote: r.promos.join(" · "),
             payments: [], createdAt: Date.now(),
@@ -1605,7 +1651,7 @@
         var IMG_H = portadaImg ? 340 : 0;
         var HEAD_H = portadaImg ? 456 : 170;
         var dy = HEAD_H - 170;
-        var H = 470 + itemLines.length * 44 + svcCount * 34 + 240 + dy + (ptsLine ? 48 : 0);
+        var H = 500 + itemLines.length * 44 + svcCount * 34 + 240 + dy + (ptsLine ? 48 : 0);
         var cv = document.createElement("canvas");
         cv.width = W; cv.height = H;
         var ctx = cv.getContext("2d");
@@ -1640,7 +1686,12 @@
         ctx.fillStyle = "#102f49";
         ctx.font = "700 36px 'Barlow Condensed', sans-serif";
         ctx.fillText(o.client || "", 44, 226 + dy);
-        var y = 262 + dy;
+        // Estado de entrega: el ticket es el aviso de "pedido listo" y
+        // dice si ya se entregó o si sigue esperando en el negocio
+        ctx.font = "600 24px 'Barlow', sans-serif";
+        ctx.fillStyle = o.delivered ? "#1e7a3c" : "#9a6a00";
+        ctx.fillText(o.delivered ? ("Entregado: " + fmtDate(o.deliveryDate)) : "Por entregar — tu pedido te espera en el negocio", 44, 258 + dy);
+        var y = 292 + dy;
         ctx.font = "600 25px 'Barlow', sans-serif";
         ctx.fillStyle = "#5d7d90";
         ctx.fillText("TUS ARTÍCULOS Y SERVICIOS", 44, y); y += 14;
@@ -1769,6 +1820,7 @@
             : " Llevas " + pInfo2.progress + " puntos; te faltan " + pInfo2.missing + " para tu lavada gratis.";
         }
         var text = "¡Hola " + (o.client || "") + "! Tu pedido #" + o.folio + " de 437 Shoe Wash está listo. " +
+          (o.delivered ? "Ya quedó entregado. " : "Puedes pasar a recogerlo. ") +
           (st === "paid" ? "Ya quedó pagado. ¡Gracias!" : "Tu $ a pagar es: " + money(saldo) + ".") + ptsTxt;
         cv.toBlob(function (blob) {
           if (!blob) { toast("No se pudo generar la imagen"); return; }
@@ -1870,7 +1922,7 @@
           bOrders.addEventListener("click", function () {
             $("#q").value = c.name;
             orderFilter = "all";
-            ["f-all", "f-due", "f-paid"].forEach(function (fid, i) { document.getElementById(fid).setAttribute("aria-pressed", i === 0 ? "true" : "false"); });
+            ["f-all", "f-due", "f-paid", "f-undel"].forEach(function (fid, i) { document.getElementById(fid).setAttribute("aria-pressed", i === 0 ? "true" : "false"); });
             showView("pedidos");
           });
           row.appendChild(bOrders);
@@ -2098,7 +2150,7 @@
             line.appendChild(el("span", "folio", "#" + o.folio));
             var nm = el("span", "grow", o.client + " — " + (o.items || []).map(function (i) { return (TYPE_DEFS[i.type] ? TYPE_DEFS[i.type].label : i.type); }).join(", "));
             line.appendChild(nm);
-            var pillS = el("span"); pillS.innerHTML = statusPill(o);
+            var pillS = el("span"); pillS.innerHTML = statusPill(o) + " " + deliveryPill(o);
             line.appendChild(pillS);
             line.appendChild(el("span", "money", money(o.total)));
             tCard.appendChild(line);
@@ -2118,7 +2170,7 @@
       function pointsSummaryCard() {
         var card = el("div", "card");
         card.appendChild(el("h2", null, "Programa de puntos"));
-        card.appendChild(el("p", "small muted", "Cada lavado cobrado da 1 punto; con 10 puntos el cliente gana una lavada gratis."));
+        card.appendChild(el("p", "small muted", "Cada lavado cobrado y entregado da 1 punto; con 10 puntos el cliente gana una lavada gratis."));
         var otorgados = 0, canjes = 0, devoluciones = 0;
         var balances = {}, names = {};
         (state.points || []).forEach(function (m) {
@@ -2344,7 +2396,7 @@
           reg.push([o.folio, o.entryDate || "", o.deliveryDate || "", o.client || "", o.phone || "", articulo, marca,
             (o.items || []).length, orderServicesUnion(o).map(svcName).join(", ") + (o.express ? ", Servicio Exprés" : ""),
             o.total, paid, Math.max(0, Math.round((o.total - paid) * 100) / 100),
-            st === "paid" ? "Pagado" : (st === "partial" ? "Abonado" : "Por pagar")]);
+            (st === "paid" ? "Pagado" : (st === "partial" ? "Abonado" : "Por pagar")) + (o.delivered ? " · Entregado" : " · Por entregar")]);
         });
         var wk = weekRange(todayStr()), mo = monthRange(todayStr());
         var res = [["Resumen", "Semana " + wk.a + " a " + wk.b, "Mes " + mo.a + " a " + mo.b],
