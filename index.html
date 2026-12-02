@@ -283,12 +283,15 @@
       .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 
       /* ---------- Form items editor ---------- */
-      .item-edit { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; flex-wrap: wrap; }
-      .item-edit select { flex: 0 0 128px; border: 1px solid var(--line); border-radius: 10px; padding: 0.5rem; background: var(--surface); }
-      .item-edit input { flex: 1 1 160px; border: 1px solid var(--line); border-radius: 10px; padding: 0.5rem 0.7rem; }
-      .svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.2rem 1rem; }
-      .svc-grid .check { border-bottom: 1px dashed var(--line); }
-      .svc-grid .price { margin-left: auto; font-weight: 700; color: var(--accent-strong); white-space: nowrap; }
+      .item-edit { border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); padding: 0.6rem 0.7rem 0.55rem; margin-bottom: 0.6rem; }
+      .item-main { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+      .item-main select { flex: 0 0 128px; border: 1px solid var(--line); border-radius: 10px; padding: 0.5rem; background: var(--surface); }
+      .item-main input { flex: 1 1 160px; border: 1px solid var(--line); border-radius: 10px; padding: 0.5rem 0.7rem; background: var(--surface); }
+      .item-svcs { display: flex; flex-wrap: wrap; gap: 0.1rem 1.1rem; margin-top: 0.5rem; border-top: 1px dashed var(--line); padding-top: 0.35rem; }
+      .mini-check { display: flex; align-items: center; gap: 0.45rem; min-height: 2.3rem; cursor: pointer; font-size: 0.94rem; }
+      .mini-check .svc-price { font-weight: 700; color: var(--accent-strong); white-space: nowrap; }
+      .item-sub { text-align: right; font-size: 0.9rem; color: var(--muted); margin-top: 0.2rem; }
+      .item-sub .item-sub-val { font-weight: 700; color: var(--accent-strong); font-size: 1.02rem; }
       .preview-box { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 12px; padding: 0.8rem 1rem; }
       .preview-box .big { font-family: "Barlow Condensed", sans-serif; font-size: 2rem; font-weight: 700; color: var(--accent-strong); }
 
@@ -403,8 +406,8 @@
             </div>
 
             <div class="card">
-              <h2>Artículos</h2>
-              <p class="small muted" style="margin-top:0">Un renglón por par o gorra. En Marca / Color anota cada artículo tal cual llegó (ej. Nike blanco) para entregarlo igual.</p>
+              <h2>Artículos y sus servicios</h2>
+              <p class="small muted" style="margin-top:0">Un renglón por par o gorra. Cada renglón lleva su Marca / Color (tal cual llegó, ej. Nike blanco) y <strong>sus propios servicios</strong>: marca en cada renglón cuántos y cuáles servicios lleva ese par. El total del pedido es la suma de cada renglón con las promos que le toquen.</p>
               <div id="items-editor"></div>
               <div class="row">
                 <button class="btn sm" type="button" id="add-item">+ Agregar artículo</button>
@@ -412,16 +415,11 @@
             </div>
 
             <div class="card">
-              <h2>Servicios</h2>
-              <div class="svc-grid" id="svc-grid"></div>
-              <label class="check" style="margin-top:0.5rem">
+              <label class="check" style="margin-bottom:0.6rem">
                 <input type="checkbox" id="in-express" aria-label="Servicio Exprés (24 hrs)" />
-                <span>Servicio Exprés (24 hrs)</span>
+                <span>Servicio Exprés (24 hrs) — se cobra una vez por pedido</span>
                 <span class="price money" id="express-price" style="margin-left:auto;font-weight:700;color:var(--accent-strong)"></span>
               </label>
-            </div>
-
-            <div class="card">
               <div class="preview-box">
                 <div class="row">
                   <div>
@@ -595,6 +593,12 @@
           if (!Array.isArray(o.services)) o.services = [];
           if (!Array.isArray(o.payments)) o.payments = [];
           o.total = Number(o.total) || 0;
+          // Migración: pedidos viejos traían los servicios a nivel pedido;
+          // se reparten a cada artículo según su tipo (como se cobraban).
+          o.items.forEach(function (it) {
+            if (!it || typeof it !== "object") return;
+            if (!Array.isArray(it.services)) it.services = servicesOfItem(o, it);
+          });
         });
         return st;
       }
@@ -672,6 +676,28 @@
         for (var i = 0; i < SERVICE_DEFS.length; i++) if (SERVICE_DEFS[i].id === id) return SERVICE_DEFS[i].name;
         return id;
       }
+      function svcDef(id) {
+        for (var i = 0; i < SERVICE_DEFS.length; i++) if (SERVICE_DEFS[i].id === id) return SERVICE_DEFS[i];
+        return null;
+      }
+      // Servicios de UN artículo: los suyos propios (it.services). En pedidos
+      // viejos (servicios a nivel pedido) se reparten por tipo de artículo,
+      // igual que los cobraba el motor anterior.
+      function servicesOfItem(o, it) {
+        if (Array.isArray(it.services)) return it.services;
+        return (o.services || []).filter(function (sid) {
+          var sd = svcDef(sid);
+          return sd && sd.types.indexOf(it.type) !== -1;
+        });
+      }
+      function orderServicesUnion(o) {
+        var seen = {}, out = [];
+        (o.items || []).forEach(function (it) {
+          servicesOfItem(o, it).forEach(function (sid) { if (!seen[sid]) { seen[sid] = true; out.push(sid); } });
+        });
+        if (!out.length) (o.services || []).forEach(function (sid) { if (!seen[sid]) { seen[sid] = true; out.push(sid); } });
+        return out;
+      }
       function paidAmount(o) {
         return (o.payments || []).reduce(function (a, p) { return a + (Number(p.amount) || 0); }, 0);
       }
@@ -686,6 +712,9 @@
       "use strict";
       /* ============================================================
          Motor de precios y promos (según el día de ENTRADA)
+         Cada renglón lleva SUS servicios: el precio del renglón es la
+         suma de sus servicios con las promos que le toquen, y el total
+         del pedido es la suma de los renglones.
          - Mar: gorras 10% · Mié: 3ª limpieza profunda al 50%
          - Jue: pintura/restauración 10% · Vie: lavado+blanqueo $160/par
          - Sáb: 2+ pares, 10% a todo el pedido
@@ -697,8 +726,6 @@
         var prices = state.prices;
         var wd = weekdayOf(draft.entryDate);
         var items = draft.items || [];
-        var svcs = {};
-        (draft.services || []).forEach(function (s) { svcs[s] = true; });
 
         // Grupo: mismo cliente, mismo día de entrada (sin contar este pedido si se edita)
         var key = clientKey(draft.client);
@@ -725,6 +752,9 @@
         items.forEach(function (it) {
           var type = it.type;
           var isPair = (type === "tenis" || type === "gamuza");
+          // Los servicios son de ESTE renglón (pedidos viejos: los del pedido)
+          var svcs = {};
+          (Array.isArray(it.services) ? it.services : (draft.services || [])).forEach(function (s) { svcs[s] = true; });
           var parts = [];
           var washId = type === "tenis" ? "limp" : (type === "gamuza" ? "limp_gamuza" : "limp_gorra");
           var hasWash = !!svcs[washId];
@@ -811,7 +841,7 @@
       }
       function isDeepWash(order, item) {
         if (item.type !== "tenis" && item.type !== "gamuza") return false;
-        var svcs = order.services || [];
+        var svcs = Array.isArray(item.services) ? item.services : (order.services || []);
         var washId = item.type === "tenis" ? "limp" : "limp_gamuza";
         return svcs.indexOf(washId) !== -1 || svcs.indexOf("limp_blanq") !== -1;
       }
@@ -861,7 +891,7 @@
           if (!q) return true;
           var hay = (o.client + " " + (o.phone || "") + " #" + o.folio + " " +
             (o.items || []).map(function (i) { return i.brand || ""; }).join(" ") + " " +
-            (o.services || []).map(svcName).join(" ")).toLowerCase();
+            orderServicesUnion(o).map(svcName).join(" ")).toLowerCase();
           return hay.indexOf(q) !== -1;
         });
         var box = $("#orders-list");
@@ -910,13 +940,14 @@
           var lab = el("span", "muted small", (TYPE_DEFS[it.type] ? TYPE_DEFS[it.type].label : it.type) + " · ");
           var br = el("span", "brandtxt", it.brand || "Sin marca/color");
           t.appendChild(lab); t.appendChild(br);
+          var itSvcs = servicesOfItem(o, it).map(svcName);
+          if (itSvcs.length) t.appendChild(el("span", "muted small", " — " + itSvcs.join(", ")));
           line.appendChild(t);
           itemsBox.appendChild(line);
         });
         card.appendChild(itemsBox);
 
-        var svcText = (o.services || []).map(svcName).join(", ") + (o.express ? (o.services && o.services.length ? ", " : "") + "Servicio Exprés" : "");
-        if (svcText) card.appendChild(el("div", "small", svcText));
+        if (o.express) card.appendChild(el("div", "small", "Servicio Exprés (24 hrs)"));
         if (o.promoNote) {
           var pr = el("div", "small", "");
           pr.innerHTML = '<span class="pill promo">PROMO</span> ';
@@ -1106,48 +1137,89 @@
       /* ============================================================
          FORMULARIO DE PEDIDO
          ============================================================ */
-      function buildServiceChecks() {
-        var grid = $("#svc-grid");
-        grid.innerHTML = "";
-        SERVICE_DEFS.forEach(function (sd) {
-          if (sd.kind === "flat") return;
-          var lab = el("label", "check");
+      function washIdFor(type) { return type === "gamuza" ? "limp_gamuza" : (type === "gorra" ? "limp_gorra" : "limp"); }
+      function servicesForType(type) {
+        return SERVICE_DEFS.filter(function (sd) { return sd.kind !== "flat" && sd.types.indexOf(type) !== -1; });
+      }
+      // Dibuja las casillas de servicios de UN renglón (solo los que aplican a su tipo)
+      function renderItemServices(row, type, selected) {
+        var box = row.querySelector(".item-svcs");
+        box.innerHTML = "";
+        servicesForType(type).forEach(function (sd) {
+          var lab = el("label", "mini-check");
           var cb = document.createElement("input");
-          cb.type = "checkbox"; cb.value = sd.id; cb.className = "svc-check";
+          cb.type = "checkbox"; cb.className = "item-svc"; cb.value = sd.id;
+          cb.checked = selected.indexOf(sd.id) !== -1;
           cb.setAttribute("aria-label", sd.name);
-          cb.addEventListener("change", updatePreview);
+          cb.addEventListener("change", function () {
+            if (cb.checked) enforceSvcExclusivity(row, sd.id);
+            updatePreview();
+          });
           lab.appendChild(cb);
           lab.appendChild(el("span", null, sd.name));
-          var pr = el("span", "price money", money(state.prices[sd.id]));
-          lab.appendChild(pr);
-          grid.appendChild(lab);
+          lab.appendChild(el("span", "svc-price money", money(state.prices[sd.id])));
+          box.appendChild(lab);
         });
-        $("#express-price").textContent = "+" + money(state.prices.expres);
       }
-      function addItemRow(type, brand) {
+      // El combo ya incluye lavado y blanqueo: no convive con el lavado
+      // suelto ni con el blanqueamiento suelto en el mismo renglón.
+      function enforceSvcExclusivity(row, changedId) {
+        var type = row.querySelector(".item-type").value;
+        var off = null;
+        if (changedId === "limp_blanq") off = [washIdFor(type), "blanq"];
+        else if (changedId === washIdFor(type) || changedId === "blanq") off = ["limp_blanq"];
+        if (!off) return;
+        row.querySelectorAll(".item-svc").forEach(function (cb) { if (off.indexOf(cb.value) !== -1) cb.checked = false; });
+      }
+      function rowCheckedServices(row) {
+        var out = [];
+        row.querySelectorAll(".item-svc").forEach(function (cb) { if (cb.checked) out.push(cb.value); });
+        return out;
+      }
+      // Tras guardar precios (o importar/sincronizar): refresca precios del
+      // formulario sin perder lo ya marcado en cada renglón.
+      function refreshServicePrices() {
+        var ep = $("#express-price");
+        if (ep) ep.textContent = "+" + money(state.prices.expres);
+        document.querySelectorAll("#items-editor .item-edit").forEach(function (row) {
+          renderItemServices(row, row.querySelector(".item-type").value, rowCheckedServices(row));
+        });
+      }
+      function addItemRow(type, brand, services) {
+        type = type || "tenis";
         var ed = $("#items-editor");
         var row = el("div", "item-edit");
-        row.appendChild(typeIcon(type || "tenis"));
+        var main = el("div", "item-main");
+        main.appendChild(typeIcon(type));
         var sel = document.createElement("select");
         sel.className = "item-type";
+        sel.setAttribute("aria-label", "Tipo de artículo");
         ["tenis", "gamuza", "gorra"].forEach(function (t) {
           var op = document.createElement("option");
           op.value = t; op.textContent = TYPE_DEFS[t].label;
-          if (t === (type || "tenis")) op.selected = true;
+          if (t === type) op.selected = true;
           sel.appendChild(op);
         });
         sel.addEventListener("change", function () {
           var ni = typeIcon(sel.value);
-          row.replaceChild(ni, row.firstChild);
+          main.replaceChild(ni, main.firstChild);
+          // Al cambiar el tipo se conservan los servicios que también aplican
+          var keep = rowCheckedServices(row).filter(function (sid) {
+            var sd = svcDef(sid);
+            return sd && sd.types.indexOf(sel.value) !== -1;
+          });
+          if (!keep.length) keep = [washIdFor(sel.value)];
+          renderItemServices(row, sel.value, keep);
           updatePreview();
         });
-        row.appendChild(sel);
+        main.appendChild(sel);
         var inp = document.createElement("input");
         inp.type = "text"; inp.className = "item-brand";
         inp.placeholder = "Marca / Color (ej. Nike blanco)";
+        inp.setAttribute("aria-label", "Marca y color del artículo");
         inp.value = brand || "";
         inp.addEventListener("input", updatePreview);
-        row.appendChild(inp);
+        main.appendChild(inp);
         var del = el("button", "btn sm danger", "✕");
         del.type = "button";
         del.setAttribute("aria-label", "Quitar artículo");
@@ -1155,21 +1227,31 @@
           if (ed.querySelectorAll(".item-edit").length > 1) { row.remove(); updatePreview(); }
           else toast("El pedido necesita al menos un artículo");
         });
-        row.appendChild(del);
+        main.appendChild(del);
+        row.appendChild(main);
+        row.appendChild(el("div", "item-svcs"));
+        var sub = el("div", "item-sub");
+        sub.appendChild(document.createTextNode("Este renglón: "));
+        sub.appendChild(el("span", "item-sub-val money", "$0"));
+        row.appendChild(sub);
         ed.appendChild(row);
+        // Renglón nuevo: arranca con el lavado de su tipo ya marcado
+        renderItemServices(row, type, services ? services.slice() : [washIdFor(type)]);
       }
       $("#add-item").addEventListener("click", function () { addItemRow("tenis", ""); updatePreview(); });
 
       function readFormDraft() {
         var items = [];
+        var services = [], seenSvc = {};
         document.querySelectorAll("#items-editor .item-edit").forEach(function (row) {
+          var svcs = rowCheckedServices(row);
+          svcs.forEach(function (sid) { if (!seenSvc[sid]) { seenSvc[sid] = true; services.push(sid); } });
           items.push({
             type: row.querySelector(".item-type").value,
-            brand: row.querySelector(".item-brand").value.trim()
+            brand: row.querySelector(".item-brand").value.trim(),
+            services: svcs
           });
         });
-        var services = [];
-        document.querySelectorAll(".svc-check").forEach(function (cb) { if (cb.checked) services.push(cb.value); });
         return {
           id: editingId,
           client: $("#in-client").value.trim(),
@@ -1189,6 +1271,14 @@
         if (!draft.items.length) { $("#prev-total").textContent = "$0"; $("#prev-detail").textContent = ""; $("#prev-promos").innerHTML = ""; return; }
         var r = computePrice(draft);
         $("#prev-total").textContent = money(r.total);
+        // Subtotal de cada renglón con sus servicios y sus promos
+        var rows = document.querySelectorAll("#items-editor .item-edit");
+        r.lines.forEach(function (ln, i) {
+          var row = rows[i];
+          if (!row) return;
+          var v = row.querySelector(".item-sub-val");
+          if (v) v.textContent = draft.items[i].services.length ? money(ln.total) : "sin servicios";
+        });
         var pairs = draft.items.filter(function (i) { return i.type !== "gorra"; }).length;
         var gorras = draft.items.length - pairs;
         $("#prev-detail").textContent = draft.items.length + " artículo(s)" +
@@ -1216,7 +1306,7 @@
         $("#in-entry").value = todayStr();
         $("#items-editor").innerHTML = "";
         addItemRow("tenis", "");
-        buildServiceChecks();
+        refreshServicePrices();
         updatePreview();
       }
       function editOrder(id) {
@@ -1232,8 +1322,7 @@
         $("#in-phone").value = o.phone || "";
         $("#in-entry").value = o.entryDate || todayStr();
         $("#items-editor").innerHTML = "";
-        (o.items && o.items.length ? o.items : [{ type: "tenis", brand: "" }]).forEach(function (it) { addItemRow(it.type, it.brand); });
-        document.querySelectorAll(".svc-check").forEach(function (cb) { cb.checked = (o.services || []).indexOf(cb.value) !== -1; });
+        (o.items && o.items.length ? o.items : [{ type: "tenis", brand: "" }]).forEach(function (it) { addItemRow(it.type, it.brand, servicesOfItem(o, it)); });
         $("#in-express").checked = !!o.express;
         updatePreview();
         showView("nuevo");
@@ -1244,7 +1333,9 @@
         var draft = readFormDraft();
         if (!draft.client) { toast("Falta el nombre del cliente"); $("#in-client").focus(); return; }
         if (!draft.items.length) { toast("Agrega al menos un artículo"); return; }
-        if (!draft.services.length && !draft.express) { toast("Elige al menos un servicio"); return; }
+        var sinSvc = -1;
+        draft.items.forEach(function (it, i) { if (!it.services.length && sinSvc === -1) sinSvc = i; });
+        if (sinSvc !== -1) { toast("El renglón " + (sinSvc + 1) + " no tiene servicios: elige al menos uno para ese par"); return; }
         var r = computePrice(draft);
         if (editingId) {
           var o = findOrder(editingId);
@@ -1303,13 +1394,16 @@
         var st = orderStatus(o);
         var W = 720;
         var itemLines = o.items || [];
-        var svcLines = (o.services || []).map(svcName);
-        if (o.express) svcLines.push("Servicio Exprés (24 hrs)");
+        // Cada artículo con SUS servicios (los del renglón)
+        var ticketItems = itemLines.map(function (it) {
+          return { item: it, services: servicesOfItem(o, it).map(svcName) };
+        });
+        var svcCount = ticketItems.reduce(function (a, t) { return a + t.services.length; }, 0) + (o.express ? 1 : 0);
         // Con la foto: franja de la foto (340) + banda azul (116). Sin foto: encabezado azul de 170.
         var IMG_H = portadaImg ? 340 : 0;
         var HEAD_H = portadaImg ? 456 : 170;
         var dy = HEAD_H - 170;
-        var H = 470 + itemLines.length * 44 + svcLines.length * 34 + 240 + dy;
+        var H = 470 + itemLines.length * 44 + svcCount * 34 + 240 + dy;
         var cv = document.createElement("canvas");
         cv.width = W; cv.height = H;
         var ctx = cv.getContext("2d");
@@ -1347,24 +1441,26 @@
         var y = 262 + dy;
         ctx.font = "600 25px 'Barlow', sans-serif";
         ctx.fillStyle = "#5d7d90";
-        ctx.fillText("TUS ARTÍCULOS", 44, y); y += 14;
-        ctx.font = "500 27px 'Barlow', sans-serif";
-        ctx.fillStyle = "#102f49";
-        itemLines.forEach(function (it) {
+        ctx.fillText("TUS ARTÍCULOS Y SERVICIOS", 44, y); y += 14;
+        ticketItems.forEach(function (t) {
+          var it = t.item;
           y += 40;
           var label = (TYPE_DEFS[it.type] ? TYPE_DEFS[it.type].label : it.type);
           ctx.fillStyle = (TYPE_DEFS[it.type] ? TYPE_DEFS[it.type].color : "#102f49");
           ctx.beginPath(); ctx.arc(58, y - 9, 8, 0, Math.PI * 2); ctx.fill();
+          ctx.font = "500 27px 'Barlow', sans-serif";
           ctx.fillStyle = "#102f49";
           ctx.fillText(label + " — " + (it.brand || "Sin marca/color"), 80, y);
+          ctx.font = "500 24px 'Barlow', sans-serif";
+          ctx.fillStyle = "#41657c";
+          t.services.forEach(function (s) { y += 30; ctx.fillText("• " + s, 96, y); });
         });
-        y += 26;
-        ctx.font = "600 25px 'Barlow', sans-serif";
-        ctx.fillStyle = "#5d7d90";
-        ctx.fillText("SERVICIOS", 44, y); y += 12;
-        ctx.font = "500 26px 'Barlow', sans-serif";
-        ctx.fillStyle = "#102f49";
-        svcLines.forEach(function (s) { y += 34; ctx.fillText("• " + s, 52, y); });
+        if (o.express) {
+          y += 34;
+          ctx.font = "500 26px 'Barlow', sans-serif";
+          ctx.fillStyle = "#102f49";
+          ctx.fillText("• Servicio Exprés (24 hrs)", 52, y);
+        }
         if (o.promoNote) {
           y += 40;
           ctx.font = "600 24px 'Barlow', sans-serif";
@@ -1571,15 +1667,13 @@
         var counts = {};
         state.orders.forEach(function (o) {
           if (o.entryDate < a || o.entryDate > b) return;
-          (o.services || []).forEach(function (sid) {
-            var sd = null;
-            SERVICE_DEFS.forEach(function (x) { if (x.id === sid) sd = x; });
-            if (!sd) return;
-            var n = 0;
-            if (sd.kind === "wash" || sd.kind === "combo" || sd.kind === "extra") {
-              (o.items || []).forEach(function (it) { if (sd.types.indexOf(it.type) !== -1) n++; });
-            }
-            if (n > 0) counts[sd.name] = (counts[sd.name] || 0) + n;
+          // Cuenta los servicios de cada renglón (cada par cuenta los suyos)
+          (o.items || []).forEach(function (it) {
+            servicesOfItem(o, it).forEach(function (sid) {
+              var sd = svcDef(sid);
+              if (!sd || sd.kind === "flat") return;
+              counts[sd.name] = (counts[sd.name] || 0) + 1;
+            });
           });
           if (o.express) counts["Servicio Exprés (24 hrs)"] = (counts["Servicio Exprés (24 hrs)"] || 0) + 1;
         });
@@ -1860,7 +1954,7 @@
           if (isFinite(v) && v >= 0) state.prices[sd.id] = v;
         });
         saveState();
-        buildServiceChecks();
+        refreshServicePrices();
         updatePreview();
         toast("Precios guardados");
       });
@@ -1880,7 +1974,7 @@
             var parsed = JSON.parse(String(reader.result));
             if (!parsed || !Array.isArray(parsed.orders)) { toast("Ese archivo no es un respaldo válido"); return; }
             state = sanitizeState(parsed);
-            saveState(); applyBg(); buildServiceChecks(); resetForm();
+            saveState(); applyBg(); refreshServicePrices(); resetForm();
             showView("pedidos");
             toast("Respaldo importado: " + state.orders.length + " pedido(s)");
           } catch (e) { toast("No se pudo leer el respaldo"); }
@@ -1912,7 +2006,7 @@
           var marca = (o.items || []).map(function (i) { return i.brand || ""; }).join(" / ");
           var st = orderStatus(o);
           reg.push([o.folio, o.entryDate || "", o.deliveryDate || "", o.client || "", o.phone || "", articulo, marca,
-            (o.items || []).length, (o.services || []).map(svcName).join(", ") + (o.express ? ", Servicio Exprés" : ""),
+            (o.items || []).length, orderServicesUnion(o).map(svcName).join(", ") + (o.express ? ", Servicio Exprés" : ""),
             o.total, paid, Math.max(0, Math.round((o.total - paid) * 100) / 100),
             st === "paid" ? "Pagado" : (st === "partial" ? "Abonado" : "Por pagar")]);
         });
@@ -1948,7 +2042,7 @@
          ARRANQUE
          ============================================================ */
       applyBg();
-      buildServiceChecks();
+      refreshServicePrices();
       resetForm();
       renderOrders();
       if (!storageOK) toast("Este navegador bloquea el guardado: los datos viven solo mientras la página esté abierta. Exporta tu respaldo seguido.");
@@ -2136,7 +2230,7 @@
         saveState();
         applyingCloud = false;
         applyBg();
-        buildServiceChecks();
+        refreshServicePrices();
         if (typeof updatePreview === "function") updatePreview();
         // Solo se repinta la vista actual, nada de recarga completa
         if (currentView === "pedidos") renderOrders();
