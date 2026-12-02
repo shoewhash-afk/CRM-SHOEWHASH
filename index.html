@@ -765,6 +765,13 @@
       function clientHasPoints(key) {
         return (state.points || []).some(function (m) { return m.key === key; });
       }
+      // Mensaje de WhatsApp con el saldo de puntos del cliente
+      function pointsWaText(name, info) {
+        if (info.available > 0) {
+          return "Hola " + name + ", en 437 Shoe Wash ya tienes tu lavada gratis disponible, llevas " + info.balance + " puntos.";
+        }
+        return "Hola " + name + ", en 437 Shoe Wash llevas " + info.balance + " puntos de 10. Te faltan " + info.missing + " puntos para tu lavada gratis.";
+      }
       function addPointsMovement(key, clientName, delta, kind, o, note) {
         var bal = pointsBalance(key) + delta;
         state.points.push({
@@ -1852,6 +1859,12 @@
           } else {
             row.appendChild(el("span", "small muted", "Sin teléfono registrado"));
           }
+          var waPts = waLink(c.phone, pointsWaText(c.name, info));
+          if (waPts) {
+            var aPts = el("a", "btn sm wa", "Enviar puntos por WhatsApp");
+            aPts.href = waPts; aPts.target = "_blank"; aPts.rel = "noopener";
+            row.appendChild(aPts);
+          }
           var bOrders = el("button", "btn sm", "Ver pedidos");
           bOrders.type = "button";
           bOrders.addEventListener("click", function () {
@@ -1863,13 +1876,13 @@
           row.appendChild(bOrders);
           var bHist = el("button", "btn sm", "Historial de puntos");
           bHist.type = "button";
-          bHist.addEventListener("click", function () { openPointsHistory(c.name); });
+          bHist.addEventListener("click", function () { openPointsHistory(c.name, c.phone); });
           row.appendChild(bHist);
           card.appendChild(row);
           box.appendChild(card);
         });
       }
-      function openPointsHistory(name) {
+      function openPointsHistory(name, phone) {
         var key = clientKey(name);
         var info = pointsInfoFor(key);
         var moves = (state.points || []).filter(function (m) { return m.key === key; }).slice().reverse();
@@ -1897,6 +1910,13 @@
               (m.delta > 0 ? "+" : "") + m.delta + " · Saldo " + m.balance));
             box.appendChild(kv);
           });
+          var waPtsM = waLink(phone, pointsWaText(name, info));
+          if (waPtsM) {
+            var aPtsM = el("a", "btn wa block", "Enviar puntos por WhatsApp");
+            aPtsM.href = waPtsM; aPtsM.target = "_blank"; aPtsM.rel = "noopener";
+            aPtsM.style.marginTop = "0.9rem";
+            box.appendChild(aPtsM);
+          }
           var bClose = el("button", "btn block", "Cerrar");
           bClose.type = "button";
           bClose.style.marginTop = "0.9rem";
