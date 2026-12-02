@@ -332,6 +332,14 @@
       .filebtn { position: relative; overflow: hidden; }
       .filebtn input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
       .bgthumb { width: 100%; max-height: 180px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); display: block; }
+
+      /* ---------- Programa de puntos ---------- */
+      .pts-track { height: 10px; border-radius: 999px; background: var(--accent-soft); overflow: hidden; margin: 0.35rem 0 0.15rem; }
+      .pts-fill { height: 100%; background: var(--accent); border-radius: 999px; }
+      .pts-zone {
+        background: var(--accent-soft); border: 1px solid var(--accent);
+        border-radius: 12px; padding: 0.7rem 0.9rem; margin-top: 0.2rem;
+      }
     </style>
   </head>
   <body>
@@ -402,6 +410,14 @@
                   <label>La promo se aplica según el día de entrada</label>
                   <div class="small muted" id="entry-day-hint" style="padding-top:0.55rem"></div>
                 </div>
+              </div>
+              <div class="pts-zone" id="points-zone" style="display:none">
+                <div id="points-info" style="font-weight:600"></div>
+                <label class="check" id="freewash-row" style="margin-top:0.25rem">
+                  <input type="checkbox" id="in-freewash" aria-label="Usar lavada gratis (10 puntos)" />
+                  <span>Usar lavada gratis (10 puntos) — el primer lavado de este pedido sale en $0</span>
+                </label>
+                <div class="small muted" id="freewash-note" style="display:none">Este pedido ya trae la lavada gratis aplicada.</div>
               </div>
             </div>
 
@@ -485,7 +501,7 @@
 
           <div class="card">
             <h2>Respaldo y Excel</h2>
-            <p class="small muted" style="margin-top:0">El respaldo guarda pedidos, abonos, gastos y precios en un archivo. Úsalo para pasar los datos entre el celular y la PC o por si cambias de equipo.</p>
+            <p class="small muted" style="margin-top:0">El respaldo guarda pedidos, abonos, gastos, precios y los puntos de los clientes con su historial en un archivo. Úsalo para pasar los datos entre el celular y la PC o por si cambias de equipo.</p>
             <div class="row">
               <button class="btn" id="btn-export-json" type="button">Exportar respaldo (.json)</button>
               <label class="btn filebtn">Importar respaldo<input type="file" id="file-import" accept=".json,application/json" /></label>
@@ -574,7 +590,7 @@
         return p;
       }
       function sanitizeState(raw) {
-        var st = { orders: [], expenses: [], prices: defaultPrices(), caja: {}, bg: null, nextFolio: 1 };
+        var st = { orders: [], expenses: [], prices: defaultPrices(), caja: {}, bg: null, nextFolio: 1, points: [] };
         if (!raw) return st;
         if (Array.isArray(raw.orders)) st.orders = raw.orders.filter(function (o) { return o && typeof o === "object"; });
         if (Array.isArray(raw.expenses)) st.expenses = raw.expenses.filter(function (x) { return x && typeof x === "object"; });
@@ -588,11 +604,24 @@
         if (typeof raw.bg === "string" && raw.bg.indexOf("data:image") === 0) st.bg = raw.bg;
         var nf = Number(raw.nextFolio);
         if (isFinite(nf) && nf >= 1) st.nextFolio = Math.floor(nf);
+        if (Array.isArray(raw.points)) {
+          st.points = raw.points.filter(function (m) { return m && typeof m === "object" && typeof m.key === "string"; })
+            .map(function (m) { m.delta = Number(m.delta) || 0; m.balance = Number(m.balance) || 0; return m; });
+        }
         st.orders.forEach(function (o) {
           if (!Array.isArray(o.items)) o.items = [];
           if (!Array.isArray(o.services)) o.services = [];
           if (!Array.isArray(o.payments)) o.payments = [];
           o.total = Number(o.total) || 0;
+          // Programa de puntos: campos por pedido. Los pedidos ya pagados
+          // antes de que existiera el programa no generan puntos retroactivos.
+          o.pointsEarned = Number(o.pointsEarned) || 0;
+          if (typeof o.pointsSettled !== "boolean") {
+            var pdAmt = (o.payments || []).reduce(function (a, p) { return a + (Number(p.amount) || 0); }, 0);
+            o.pointsSettled = o.total > 0 && pdAmt >= o.total;
+          }
+          o.freeWashUsed = !!o.freeWashUsed;
+          o.freeWashItem = (typeof o.freeWashItem === "number") ? o.freeWashItem : -1;
           // Migración: pedidos viejos traían los servicios a nivel pedido;
           // se reparten a cada artículo según su tipo (como se cobraban).
           o.items.forEach(function (it) {
@@ -707,6 +736,78 @@
         if (paid > 0) return "partial";
         return "pending";
       }
+
+      /* ============================================================
+         PROGRAMA DE PUNTOS
+         Cada renglón con servicio de limpieza (lavado de su tipo o
+         combo con limpieza) gana 1 punto cuando el pedido queda
+         cobrado/entregado. Con 10 puntos el cliente tiene 1 lavada
+         gratis. Todo movimiento queda en state.points (el historial):
+         fecha, cliente, pedido, tipo, puntos (+/−) y saldo resultante.
+         ============================================================ */
+      function pointsBalance(key) {
+        var sum = 0;
+        (state.points || []).forEach(function (m) { if (m.key === key) sum += Number(m.delta) || 0; });
+        return sum;
+      }
+      function pointsInfoFor(key) {
+        var bal = pointsBalance(key);
+        var prog = bal > 0 ? bal % 10 : 0;
+        return {
+          balance: bal,
+          available: Math.max(0, Math.floor(bal / 10)),
+          progress: prog,
+          missing: 10 - prog
+        };
+      }
+      function clientHasPoints(key) {
+        return (state.points || []).some(function (m) { return m.key === key; });
+      }
+      function addPointsMovement(key, clientName, delta, kind, o, note) {
+        var bal = pointsBalance(key) + delta;
+        state.points.push({
+          id: uid(), key: key, client: clientName || "", date: todayStr(),
+          orderId: o ? o.id : null, folio: o ? o.folio : null,
+          kind: kind, delta: delta, balance: bal, note: note || ""
+        });
+        return bal;
+      }
+      // ¿Este renglón es un lavado? (lavado de su tipo o combo con limpieza)
+      function rowHasWash(o, it) {
+        var svcs = servicesOfItem(o, it);
+        var wid = it.type === "gamuza" ? "limp_gamuza" : (it.type === "gorra" ? "limp_gorra" : "limp");
+        return svcs.indexOf(wid) !== -1 || svcs.indexOf("limp_blanq") !== -1;
+      }
+      // Otorga los puntos de un pedido ya cobrado (una sola vez por pedido)
+      function awardPoints(o) {
+        if (o.pointsSettled) return 0;
+        var n = 0;
+        (o.items || []).forEach(function (it) { if (rowHasWash(o, it)) n++; });
+        o.pointsSettled = true;
+        o.pointsEarned = n;
+        if (n > 0) {
+          addPointsMovement(clientKey(o.client), o.client, n, "gana", o,
+            "Puntos por " + n + " lavado(s) del pedido #" + o.folio);
+        }
+        return n;
+      }
+      // Revierte los puntos ganados (se quitó el cobro o se borró el pedido)
+      function reversePointsEarn(o, note) {
+        if (o.pointsSettled && o.pointsEarned > 0) {
+          addPointsMovement(clientKey(o.client), o.client, -o.pointsEarned, "reversa", o,
+            note || ("Ajuste de puntos del pedido #" + o.folio));
+        }
+        o.pointsSettled = false;
+        o.pointsEarned = 0;
+      }
+      function redeemPoints(o) {
+        addPointsMovement(clientKey(o.client), o.client, -10, "canje", o,
+          "Lavada gratis en el pedido #" + o.folio);
+      }
+      function refundFreeWash(o) {
+        addPointsMovement(clientKey(o.client), o.client, 10, "devuelve", o,
+          "Devolución de la lavada gratis del pedido #" + o.folio);
+      }
     </script>
     <script>
       "use strict";
@@ -748,8 +849,10 @@
         var subtotal = 0;
         var deepSeen = groupDeep;
         var promosUsed = {};
+        var freeWashApplied = false;
+        var freeWashLine = -1;
 
-        items.forEach(function (it) {
+        items.forEach(function (it, itemIdx) {
           var type = it.type;
           var isPair = (type === "tenis" || type === "gamuza");
           // Los servicios son de ESTE renglón (pedidos viejos: los del pedido)
@@ -774,6 +877,14 @@
             blanqPart = prices["blanq"] || 0;
           }
 
+          // Lavada gratis con puntos: el primer lavado del pedido sale
+          // en $0 (el blanqueo y los extras de ese renglón se cobran normal)
+          if (draft.useFreeWash && !freeWashApplied && wash > 0) {
+            wash = 0;
+            freeWashApplied = true;
+            freeWashLine = itemIdx;
+            promosUsed.free = true;
+          }
           // Viernes: lavado + blanqueo a $160 el par
           var fridayFlat = false;
           if (wd === 5 && isPair && wash > 0 && blanqPart > 0) {
@@ -837,7 +948,8 @@
         if (promosUsed.fri) notes.push("Viernes: lavado + blanqueo $160/par");
         if (promosUsed.sat) notes.push("Sábado: 2 pares −10%");
         if (promosUsed.six) notes.push("6+ pares: lavado a $80/par");
-        return { total: total, subtotal: Math.round(subtotal * 100) / 100, lines: lines, promos: notes, pairsGroup: totalPairsGroup };
+        if (promosUsed.free) notes.push("Lavada gratis con puntos");
+        return { total: total, subtotal: Math.round(subtotal * 100) / 100, lines: lines, promos: notes, pairsGroup: totalPairsGroup, freeWashLine: freeWashLine };
       }
       function isDeepWash(order, item) {
         if (item.type !== "tenis" && item.type !== "gamuza") return false;
@@ -955,6 +1067,13 @@
           pr.style.marginTop = "0.3rem";
           card.appendChild(pr);
         }
+        if (o.freeWashUsed) {
+          var fw = el("div", "small", "");
+          fw.innerHTML = '<span class="pill promo">LAVADA GRATIS</span> ';
+          fw.appendChild(document.createTextNode("Se pagó un lavado con 10 puntos"));
+          fw.style.marginTop = "0.3rem";
+          card.appendChild(fw);
+        }
 
         var totals = el("div", "totals");
         var tot = el("div");
@@ -1022,6 +1141,7 @@
         if (saldo <= 0) return;
         o.payments.push({ amount: saldo, date: todayStr() });
         o.deliveryDate = todayStr();
+        awardPoints(o);
         saveState();
         toast("Pedido #" + o.folio + " cobrado y entregado");
         renderOrders();
@@ -1032,11 +1152,16 @@
         if (!o) return;
         openModal(function (box) {
           box.appendChild(el("h2", null, "Borrar pedido #" + o.folio));
-          box.appendChild(el("p", null, "Se borra el pedido de " + o.client + " por " + money(o.total) + ", con sus abonos. Esto no se puede deshacer."));
+          var delMsg = "Se borra el pedido de " + o.client + " por " + money(o.total) + ", con sus abonos. Esto no se puede deshacer.";
+          if (o.freeWashUsed) delMsg += " Los 10 puntos de la lavada gratis se le devuelven al cliente.";
+          if (o.pointsSettled && o.pointsEarned > 0) delMsg += " También se le quitan los " + o.pointsEarned + " punto(s) que ganó con este pedido.";
+          box.appendChild(el("p", null, delMsg));
           var row = el("div", "row");
           var b1 = el("button", "btn danger grow", "Sí, borrar");
           b1.type = "button";
           b1.addEventListener("click", function () {
+            if (o.freeWashUsed) refundFreeWash(o);
+            if (o.pointsSettled && o.pointsEarned > 0) reversePointsEarn(o, "Pedido #" + o.folio + " borrado");
             state.orders = state.orders.filter(function (x) { return x.id !== id; });
             saveState(); closeModal(); renderOrders(); toast("Pedido borrado");
           });
@@ -1084,7 +1209,10 @@
             del.style.marginLeft = "0.5rem";
             del.addEventListener("click", function () {
               o.payments.splice(idx, 1);
-              if (orderStatus(o) !== "paid") o.deliveryDate = null;
+              if (orderStatus(o) !== "paid") {
+                o.deliveryDate = null;
+                reversePointsEarn(o, "Se quitó un abono del pedido #" + o.folio);
+              }
               saveState(); openAbonos(id);
               if (currentView === "pedidos") renderOrders();
             });
@@ -1112,6 +1240,7 @@
               if (amt > saldo) { toast("El abono no puede pasar de " + money(saldo)); return; }
               o.payments.push({ amount: Math.round(amt * 100) / 100, date: todayStr() });
               if (orderStatus(o) === "paid" && !o.deliveryDate) o.deliveryDate = todayStr();
+              if (orderStatus(o) === "paid") awardPoints(o);
               saveState();
               toast("Abono registrado");
               if (orderStatus(o) === "paid") { closeModal(); if (currentView === "pedidos") renderOrders(); openTicket(id); }
@@ -1259,7 +1388,8 @@
           entryDate: $("#in-entry").value || todayStr(),
           items: items,
           services: services,
-          express: $("#in-express").checked
+          express: $("#in-express").checked,
+          useFreeWash: $("#in-freewash").checked
         };
       }
       function updatePreview() {
@@ -1297,6 +1427,45 @@
       });
       $("#in-express").addEventListener("change", updatePreview);
 
+      /* ---------- Zona de puntos en el formulario ---------- */
+      // Lavadas gratis que este formulario puede usar: el saldo del cliente
+      // escrito, más los 10 puntos si se está editando el pedido que ya
+      // trae la lavada gratis (esos puntos ya son de este pedido).
+      function freeWashAvailableForForm() {
+        var key = clientKey($("#in-client").value);
+        if (!key) return 0;
+        var bal = pointsBalance(key);
+        var eo = editingId ? findOrder(editingId) : null;
+        if (eo && eo.freeWashUsed) bal += 10;
+        return Math.max(0, Math.floor(bal / 10));
+      }
+      function updatePointsZone() {
+        var zone = $("#points-zone");
+        var cb = $("#in-freewash");
+        var key = clientKey($("#in-client").value);
+        var eo = editingId ? findOrder(editingId) : null;
+        var editingFree = !!(eo && eo.freeWashUsed);
+        var avail = freeWashAvailableForForm();
+        var info = key ? pointsInfoFor(key) : null;
+        var show = !!key && (editingFree || avail >= 1 || (info && info.balance > 0) || clientHasPoints(key));
+        if (!show) {
+          zone.style.display = "none";
+          if (cb.checked) { cb.checked = false; updatePreview(); }
+          return;
+        }
+        zone.style.display = "";
+        var name = $("#in-client").value.trim();
+        var txt = "⭐ Puntos de " + name + ": " + info.balance + " · Progreso " + info.progress + "/10";
+        if (info.available > 0) txt += " · ¡Tiene " + info.available + " lavada(s) gratis disponible(s)!";
+        else if (info.balance > 0) txt += " · Le faltan " + info.missing + " para su lavada gratis";
+        $("#points-info").textContent = txt;
+        $("#freewash-row").style.display = avail >= 1 ? "" : "none";
+        $("#freewash-note").style.display = editingFree ? "" : "none";
+        if (cb.checked && avail < 1) { cb.checked = false; updatePreview(); }
+      }
+      document.getElementById("in-client").addEventListener("input", updatePointsZone);
+      $("#in-freewash").addEventListener("change", updatePreview);
+
       function resetForm() {
         editingId = null;
         $("#form-title").textContent = "Nuevo pedido";
@@ -1307,6 +1476,7 @@
         $("#items-editor").innerHTML = "";
         addItemRow("tenis", "");
         refreshServicePrices();
+        updatePointsZone();
         updatePreview();
       }
       function editOrder(id) {
@@ -1324,6 +1494,8 @@
         $("#items-editor").innerHTML = "";
         (o.items && o.items.length ? o.items : [{ type: "tenis", brand: "" }]).forEach(function (it) { addItemRow(it.type, it.brand, servicesOfItem(o, it)); });
         $("#in-express").checked = !!o.express;
+        $("#in-freewash").checked = !!o.freeWashUsed;
+        updatePointsZone();
         updatePreview();
         showView("nuevo");
       }
@@ -1340,21 +1512,32 @@
         if (editingId) {
           var o = findOrder(editingId);
           if (!o) return;
+          var needRedeem = !o.freeWashUsed && draft.useFreeWash;
+          if (needRedeem && pointsBalance(clientKey(draft.client)) < 10) { toast("Ese cliente no tiene 10 puntos para la lavada gratis"); return; }
+          if (o.freeWashUsed && !draft.useFreeWash) { refundFreeWash(o); o.freeWashUsed = false; }
           o.client = draft.client; o.phone = draft.phone; o.entryDate = draft.entryDate;
           o.items = draft.items; o.services = draft.services; o.express = draft.express;
           o.total = r.total; o.promoNote = r.promos.join(" · ");
+          if (needRedeem) { o.freeWashUsed = true; redeemPoints(o); }
+          o.freeWashItem = o.freeWashUsed ? r.freeWashLine : -1;
+          if (orderStatus(o) === "paid") awardPoints(o);
           saveState();
           toast("Pedido #" + o.folio + " actualizado");
         } else {
-          state.orders.push({
+          if (draft.useFreeWash && pointsBalance(clientKey(draft.client)) < 10) { toast("Ese cliente no tiene 10 puntos para la lavada gratis"); return; }
+          var newOrder = {
             id: uid(),
             folio: state.nextFolio++,
             client: draft.client, phone: draft.phone,
             entryDate: draft.entryDate, deliveryDate: null,
             items: draft.items, services: draft.services, express: draft.express,
             total: r.total, promoNote: r.promos.join(" · "),
-            payments: [], createdAt: Date.now()
-          });
+            payments: [], createdAt: Date.now(),
+            freeWashUsed: !!draft.useFreeWash, freeWashItem: draft.useFreeWash ? r.freeWashLine : -1,
+            pointsEarned: 0, pointsSettled: false
+          };
+          state.orders.push(newOrder);
+          if (newOrder.freeWashUsed) redeemPoints(newOrder);
           saveState();
           toast("Pedido guardado");
         }
@@ -1398,12 +1581,22 @@
         var ticketItems = itemLines.map(function (it) {
           return { item: it, services: servicesOfItem(o, it).map(svcName) };
         });
-        var svcCount = ticketItems.reduce(function (a, t) { return a + t.services.length; }, 0) + (o.express ? 1 : 0);
+        // Puntos del cliente: línea al pie del ticket (solo si ya tiene historial)
+        var pKey = clientKey(o.client);
+        var pInfo = pointsInfoFor(pKey);
+        var ptsLine = null;
+        if (clientHasPoints(pKey)) {
+          ptsLine = pInfo.available > 0
+            ? "★ ¡Tienes " + pInfo.available + " lavada(s) gratis disponible(s)!"
+            : "★ Tus puntos: " + pInfo.progress + "/10 · Te faltan " + pInfo.missing + " para tu lavada gratis";
+        }
+        var freeLine = !!(o.freeWashUsed && o.freeWashItem != null && o.freeWashItem >= 0);
+        var svcCount = ticketItems.reduce(function (a, t) { return a + t.services.length; }, 0) + (o.express ? 1 : 0) + (freeLine ? 1 : 0);
         // Con la foto: franja de la foto (340) + banda azul (116). Sin foto: encabezado azul de 170.
         var IMG_H = portadaImg ? 340 : 0;
         var HEAD_H = portadaImg ? 456 : 170;
         var dy = HEAD_H - 170;
-        var H = 470 + itemLines.length * 44 + svcCount * 34 + 240 + dy;
+        var H = 470 + itemLines.length * 44 + svcCount * 34 + 240 + dy + (ptsLine ? 48 : 0);
         var cv = document.createElement("canvas");
         cv.width = W; cv.height = H;
         var ctx = cv.getContext("2d");
@@ -1442,7 +1635,7 @@
         ctx.font = "600 25px 'Barlow', sans-serif";
         ctx.fillStyle = "#5d7d90";
         ctx.fillText("TUS ARTÍCULOS Y SERVICIOS", 44, y); y += 14;
-        ticketItems.forEach(function (t) {
+        ticketItems.forEach(function (t, idx) {
           var it = t.item;
           y += 40;
           var label = (TYPE_DEFS[it.type] ? TYPE_DEFS[it.type].label : it.type);
@@ -1454,6 +1647,14 @@
           ctx.font = "500 24px 'Barlow', sans-serif";
           ctx.fillStyle = "#41657c";
           t.services.forEach(function (s) { y += 30; ctx.fillText("• " + s, 96, y); });
+          if (freeLine && idx === o.freeWashItem) {
+            y += 30;
+            ctx.font = "700 24px 'Barlow', sans-serif";
+            ctx.fillStyle = "#1e7a3c";
+            ctx.fillText("★ Lavada gratis con tus puntos", 96, y);
+            ctx.font = "500 24px 'Barlow', sans-serif";
+            ctx.fillStyle = "#41657c";
+          }
         });
         if (o.express) {
           y += 34;
@@ -1504,6 +1705,12 @@
           ctx.font = "700 44px 'Barlow Condensed', sans-serif";
           ctx.fillText("Tu $ a pagar es: " + money(saldo), W / 2, y + 88);
         }
+        if (ptsLine) {
+          ctx.fillStyle = "#0b6ea3";
+          ctx.font = "700 26px 'Barlow', sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(ptsLine, W / 2, y + 108 + 44);
+        }
         ctx.textAlign = "center";
         ctx.fillStyle = "#5d7d90";
         ctx.font = "500 24px 'Barlow', sans-serif";
@@ -1544,8 +1751,16 @@
         var paid = paidAmount(o);
         var saldo = Math.max(0, Math.round((o.total - paid) * 100) / 100);
         var st = orderStatus(o);
+        var pKey2 = clientKey(o.client);
+        var pInfo2 = pointsInfoFor(pKey2);
+        var ptsTxt = "";
+        if (clientHasPoints(pKey2)) {
+          ptsTxt = pInfo2.available > 0
+            ? " ¡Ya tienes " + pInfo2.available + " lavada(s) gratis disponible(s) para tu próximo pedido!"
+            : " Llevas " + pInfo2.progress + " puntos; te faltan " + pInfo2.missing + " para tu lavada gratis.";
+        }
         var text = "¡Hola " + (o.client || "") + "! Tu pedido #" + o.folio + " de 437 Shoe Wash está listo. " +
-          (st === "paid" ? "Ya quedó pagado. ¡Gracias!" : "Tu $ a pagar es: " + money(saldo) + ".");
+          (st === "paid" ? "Ya quedó pagado. ¡Gracias!" : "Tu $ a pagar es: " + money(saldo) + ".") + ptsTxt;
         cv.toBlob(function (blob) {
           if (!blob) { toast("No se pudo generar la imagen"); return; }
           var file = null;
@@ -1605,6 +1820,27 @@
           head.appendChild(nw);
           if (c.due > 0) { var p = el("span"); p.innerHTML = '<span class="pill pending">DEBE ' + money(c.due) + "</span>"; head.appendChild(p); }
           card.appendChild(head);
+          // Puntos del cliente: saldo, progreso a la lavada gratis y disponibles
+          var info = pointsInfoFor(clientKey(c.name));
+          var ptsBox = el("div");
+          ptsBox.style.marginTop = "0.55rem";
+          var ptsLineRow = el("div", "row");
+          ptsLineRow.appendChild(el("strong", null, "⭐ Puntos: " + info.progress + " / 10"));
+          if (info.available > 0) {
+            var gp = el("span");
+            gp.innerHTML = '<span class="pill paid">' + info.available + " LAVADA(S) GRATIS</span>";
+            ptsLineRow.appendChild(gp);
+          } else if (info.balance > 0) {
+            ptsLineRow.appendChild(el("span", "small muted", "Le faltan " + info.missing + " para su lavada gratis"));
+          }
+          ptsLineRow.appendChild(el("span", "small muted", "Saldo total: " + info.balance + " pts"));
+          ptsBox.appendChild(ptsLineRow);
+          var track = el("div", "pts-track");
+          var fill = el("div", "pts-fill");
+          fill.style.width = (info.progress * 10) + "%";
+          track.appendChild(fill);
+          ptsBox.appendChild(track);
+          card.appendChild(ptsBox);
           var row = el("div", "actions");
           var wa = waLink(c.phone, "Hola " + c.name + ", te escribo de 437 Shoe Wash.");
           if (wa) {
@@ -1623,8 +1859,47 @@
             showView("pedidos");
           });
           row.appendChild(bOrders);
+          var bHist = el("button", "btn sm", "Historial de puntos");
+          bHist.type = "button";
+          bHist.addEventListener("click", function () { openPointsHistory(c.name); });
+          row.appendChild(bHist);
           card.appendChild(row);
           box.appendChild(card);
+        });
+      }
+      function openPointsHistory(name) {
+        var key = clientKey(name);
+        var info = pointsInfoFor(key);
+        var moves = (state.points || []).filter(function (m) { return m.key === key; }).slice().reverse();
+        openModal(function (box) {
+          box.appendChild(el("h2", null, "Puntos · " + name));
+          box.appendChild(el("p", null, "Saldo: " + info.balance + " puntos · Progreso " + info.progress + "/10" +
+            (info.available > 0
+              ? " · ¡Tiene " + info.available + " lavada(s) gratis disponible(s)!"
+              : " · Le faltan " + info.missing + " para su lavada gratis")));
+          var track = el("div", "pts-track");
+          var fill = el("div", "pts-fill");
+          fill.style.width = (info.progress * 10) + "%";
+          track.appendChild(fill);
+          box.appendChild(track);
+          if (!moves.length) {
+            box.appendChild(el("p", "small muted", "Sin movimientos todavía. Los puntos se ganan cuando un pedido con lavado se cobra y se entrega: 1 punto por cada par o gorra lavada."));
+          }
+          moves.forEach(function (m) {
+            var kv = el("div", "kv");
+            var left = el("span");
+            left.appendChild(document.createTextNode(fmtDate(m.date) + " · "));
+            left.appendChild(el("span", "muted small", m.note || m.kind));
+            kv.appendChild(left);
+            kv.appendChild(el("span", "val " + (m.delta > 0 ? "green" : "red"),
+              (m.delta > 0 ? "+" : "") + m.delta + " · Saldo " + m.balance));
+            box.appendChild(kv);
+          });
+          var bClose = el("button", "btn block", "Cerrar");
+          bClose.type = "button";
+          bClose.style.marginTop = "0.9rem";
+          bClose.addEventListener("click", closeModal);
+          box.appendChild(bClose);
         });
       }
       $("#q-clients").addEventListener("input", renderClients);
@@ -1814,6 +2089,45 @@
         var wk = weekRange(day), mo = monthRange(day);
         box.appendChild(periodCard("Esta semana", wk, day));
         box.appendChild(periodCard("Este mes", mo, day));
+
+        /* ----- Programa de puntos (registro del negocio) ----- */
+        box.appendChild(pointsSummaryCard());
+      }
+      function pointsSummaryCard() {
+        var card = el("div", "card");
+        card.appendChild(el("h2", null, "Programa de puntos"));
+        card.appendChild(el("p", "small muted", "Cada lavado cobrado da 1 punto; con 10 puntos el cliente gana una lavada gratis."));
+        var otorgados = 0, canjes = 0, devoluciones = 0;
+        var balances = {}, names = {};
+        (state.points || []).forEach(function (m) {
+          if (m.kind === "gana") otorgados += Number(m.delta) || 0;
+          if (m.kind === "canje") canjes++;
+          if (m.kind === "devuelve") devoluciones++;
+          balances[m.key] = (balances[m.key] || 0) + (Number(m.delta) || 0);
+          if (m.client) names[m.key] = m.client;
+        });
+        var enCirculacion = 0;
+        Object.keys(balances).forEach(function (k) { enCirculacion += balances[k]; });
+        var g = el("div", "grid3");
+        g.appendChild(statBox("Puntos otorgados", String(otorgados), "accent"));
+        g.appendChild(statBox("Lavadas gratis canjeadas", String(Math.max(0, canjes - devoluciones)), "green"));
+        g.appendChild(statBox("Puntos en circulación", String(enCirculacion), ""));
+        card.appendChild(g);
+        var conGratis = Object.keys(balances).filter(function (k) { return Math.floor(balances[k] / 10) >= 1; })
+          .sort(function (a, b) { return (names[a] || a).localeCompare(names[b] || b); });
+        if (conGratis.length) {
+          var sub = el("div");
+          sub.style.marginTop = "0.8rem";
+          sub.appendChild(el("h3", null, "Clientes con lavada gratis disponible"));
+          conGratis.forEach(function (k) {
+            var r = el("div", "count-row");
+            r.appendChild(el("span", "grow", names[k] || k));
+            r.appendChild(el("span", "n", String(Math.floor(balances[k] / 10))));
+            sub.appendChild(r);
+          });
+          card.appendChild(sub);
+        }
+        return card;
       }
       function statBox(k, v, cls) {
         var d = el("div", "stat");
@@ -1982,7 +2296,7 @@
         reader.readAsText(file);
       });
 
-      /* ---------- Exportar a Excel (SpreadsheetML, 5 hojas) ---------- */
+      /* ---------- Exportar a Excel (SpreadsheetML, 6 hojas) ---------- */
       function xmlEsc(s) {
         return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
       }
@@ -2029,13 +2343,18 @@
         });
         var prom = [["Día", "Promoción"]];
         PROMO_RULES.forEach(function (r) { prom.push([r.day, r.text]); });
+        var kindNames = { gana: "Puntos ganados", canje: "Lavada gratis canjeada", devuelve: "Devolución de lavada gratis", reversa: "Ajuste de puntos" };
+        var pts = [["Fecha", "Cliente", "Folio", "Movimiento", "Detalle", "Puntos", "Saldo"]];
+        (state.points || []).forEach(function (m) {
+          pts.push([m.date || "", m.client || "", m.folio == null ? "" : m.folio, kindNames[m.kind] || m.kind || "", m.note || "", m.delta, m.balance]);
+        });
         var xml = '<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>\n' +
           '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
           sheetXml("REGISTRO", reg) + sheetXml("RESUMEN", res) + sheetXml("PROMOCIONES", prom) +
-          sheetXml("GASTOS", gas) + sheetXml("ABONOS", abo) + "</Workbook>";
+          sheetXml("GASTOS", gas) + sheetXml("ABONOS", abo) + sheetXml("PUNTOS", pts) + "</Workbook>";
         var blob = new Blob([xml], { type: "application/vnd.ms-excel" });
         downloadBlob(blob, "437-shoewash-" + todayStr() + ".xls");
-        toast("Excel exportado (5 hojas)");
+        toast("Excel exportado (6 hojas)");
       });
 
       /* ============================================================
@@ -2210,7 +2529,7 @@
       function stateForCloud437() {
         return {
           orders: state.orders, expenses: state.expenses, prices: state.prices,
-          caja: state.caja, nextFolio: state.nextFolio
+          caja: state.caja, nextFolio: state.nextFolio, points: state.points
         };
       }
       function pushRemote437() {
