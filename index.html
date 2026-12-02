@@ -235,6 +235,9 @@
       .pill.promo { background: var(--accent-soft); color: var(--accent-strong); }
       .pill.out { background: var(--red-soft); color: var(--red); }
       .pill.deliv { background: var(--accent-soft); color: var(--accent-strong); }
+      .pill.ok { background: var(--green-soft); color: var(--green); }
+      .pill.warn { background: var(--amber-soft); color: var(--amber); }
+      .syncfoot { text-align: center; font-size: 0.8rem; color: var(--muted); padding: 0.75rem 0.5rem 1.5rem; }
       .field { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.85rem; }
       .field label { font-weight: 600; font-size: 0.92rem; }
       .field input, .field select, .field textarea {
@@ -493,17 +496,26 @@
           </div>
 
           <div class="card">
-            <h2>Sincronización con OneDrive</h2>
-            <p class="small muted" style="margin-top:0">Conecta tu cuenta personal de Microsoft y los datos se sincronizan solos: al abrir, al guardar un cambio, al volver a la pestaña y cada 20 minutos. Gana siempre la versión más reciente; un equipo vacío nunca borra los datos reales.</p>
-            <p style="margin:0 0 0.75rem; padding:0.7rem 0.85rem; background:var(--amber-soft); color:var(--amber); border:1px solid var(--amber); border-radius:10px; font-weight:600">
-              ⚠️ Importante: sincroniza siempre con la cuenta de Microsoft del negocio, <strong>shoewhash@outlook.com</strong>, y usa esa misma cuenta en todos los equipos (PC y celular). Así los datos quedan en el OneDrive del negocio y no en una cuenta personal.
-            </p>
-            <p id="sync-status" style="font-weight:600">Revisando conexión…</p>
-            <div class="row">
-              <button class="btn primary" id="btn-ms-connect" type="button">Conectar con Microsoft</button>
-              <button class="btn" id="btn-ms-sync" type="button" style="display:none">Sincronizar ahora</button>
-              <button class="btn danger" id="btn-ms-logout" type="button" style="display:none">Desconectar</button>
+            <h2>Sincronización entre celular y PC</h2>
+            <p class="small muted" style="margin-top:0">Los dos equipos comparten <strong>un mismo archivo</strong>, <strong>sincronizacion-crm-437.json</strong>, guardado en la carpeta de OneDrive del negocio (la cuenta <strong>shoewhash@outlook.com</strong>, la misma en la PC y en el celular). OneDrive lleva el archivo de un equipo al otro; el CRM solo lo lee y lo escribe. Se revisa al abrir, al volver a la pestaña y al guardar un cambio, sin sondeo en segundo plano. Gana siempre la versión más reciente; un equipo vacío nunca borra los datos reales, y un archivo vacío nunca borra los datos de un equipo.</p>
+            <div class="row" style="align-items:center">
+              <span class="pill warn" id="sync-pill">Sin vincular</span>
+              <span class="small" id="sync-file-name" style="font-weight:600">Sin archivo vinculado en este equipo</span>
             </div>
+            <p class="small muted" id="sync-status">Todavía no hay archivo de sincronización vinculado en este equipo.</p>
+            <div class="row">
+              <button class="btn primary" id="btn-sync-link" type="button">Vincular archivo de sincronización</button>
+              <button class="btn" id="btn-sync-create" type="button">Crear archivo nuevo</button>
+              <button class="btn" id="btn-sync-now" type="button">Sincronizar ahora</button>
+            </div>
+            <p class="small muted"><strong>Primera vez (en la PC, con Edge, Brave o Chrome):</strong> pica «Crear archivo nuevo» y guárdalo <strong>dentro de la carpeta de OneDrive del negocio</strong> con el nombre <strong>sincronizacion-crm-437.json</strong>. En el otro equipo pica «Vincular archivo de sincronización» y elige ese mismo archivo de su OneDrive.</p>
+            <p class="small muted"><strong>Si el visor del celular bloquea la vinculación</strong>, usa Descargar y Subir: descargas el archivo aquí, lo guardas en el OneDrive del negocio y en el otro equipo lo subes. Es el mismo archivo.</p>
+            <div class="row">
+              <button class="btn" id="btn-sync-download" type="button">Descargar</button>
+              <label class="btn filebtn">Subir<input type="file" id="sync-file-input" accept=".json,application/json" /></label>
+              <button class="btn primary" id="btn-sync-exit" type="button">Salir</button>
+            </div>
+            <p class="small muted" style="margin-bottom:0">Al terminar el día, «Salir» guarda al momento todos los cambios en el archivo de sincronización, sin esperar, y avisa cuando ya puedes cerrar la pestaña.</p>
           </div>
 
           <div class="card">
@@ -516,6 +528,7 @@
             </div>
           </div>
         </section>
+        <footer class="syncfoot" id="sync-foot">🔄 Sincronización: vincula el archivo sincronizacion-crm-437.json del OneDrive del negocio (en Precios) para que el celular y la PC compartan los mismos datos.</footer>
       </main>
     </div>
 
@@ -2481,150 +2494,172 @@
       paintThemeBtn();
 
       /* ============================================================
-         SINCRONIZACIÓN CON ONEDRIVE (Microsoft Graph, PKCE)
-         Mismo mecanismo y mismo Client ID de Azure que el CRM de
-         Servicios Digitales, pero con archivo propio para 437:
-         approot:/crm_437_data.json (no se mezcla con crm_data.json).
+         SINCRONIZACIÓN POR ARCHIVO (sincronizacion-crm-437.json)
+         Sin Azure ni cuentas de Microsoft dentro del CRM: los datos
+         viajan en UN archivo JSON guardado en la carpeta de OneDrive
+         del negocio (la misma cuenta, shoewhash@outlook.com, en la PC
+         y en el celular), y OneDrive es quien lo lleva de un equipo
+         al otro. El CRM solo lee y escribe ese archivo:
+         - Al abrir: recupera el archivo vinculado (su handle vive en
+           IndexedDB) y lo lee.
+         - Al guardar un cambio: lo escribe, con espera de 1.5 s.
+         - Al volver a la pestaña: lo lee de nuevo (máx. cada 15 s).
+         - Al cerrar (pagehide / beforeunload): si hay una escritura
+           pendiente, intenta guardarla en ese momento, sin esperar
+           al debounce.
+         - SIN intervalos ni sondeo en segundo plano.
          Reglas para no perder datos:
          - Gana la versión con updatedAt más reciente.
-         - Un equipo sin cambios registrados (updatedAt = 0) nunca sube:
-           jamás borra los datos reales de la nube.
-         - Sincroniza al abrir, al guardar (con espera de 2 s), al
-           volver a la pestaña y cada 20 minutos, solo con la pestaña
-           visible y sin recargar la vista si no hay nada nuevo.
+         - Un equipo vacío nunca escribe sobre los datos reales del
+           archivo, y un archivo vacío nunca borra los datos reales
+           del equipo.
+         - Si el archivo no existe o no se puede leer, se avisa y no
+           se borra nada.
+         El archivo trae el mismo JSON del respaldo (pedidos, gastos,
+         precios, caja, siguiente folio y puntos) más su updatedAt.
+         El fondo de la app NO viaja: es de cada equipo.
          ============================================================ */
-      var AZURE_CLIENT_ID = "db98472c-4333-4808-b081-a6cec81acd8b";
-      var MS_REDIRECT_URI = window.location.protocol + "//" + window.location.host + window.location.pathname;
-      var MS_SCOPES = "Files.ReadWrite.AppFolder offline_access";
-      var MS_AUTHORITY = "https://login.microsoftonline.com/consumers";
-      var ONEDRIVE_FILE_437 = "https://graph.microsoft.com/v1.0/me/drive/special/approot:/crm_437_data.json:/content";
-      var SYNC_INTERVAL_MS = 20 * 60 * 1000; // 20 minutos
-      var TK_ACCESS = "sw437_ms_access_token";
-      var TK_REFRESH = "sw437_ms_refresh_token";
-      var TK_EXPIRES = "sw437_ms_expires_at";
+      var SYNC_FILE_NAME_437 = "sincronizacion-crm-437.json";
       var KEY_UPDATED = "sw437_updated_at";
       var KEY_LASTSYNC = "sw437_last_sync";
+      var KEY_PENDING = "sw437_sync_pending";
 
-      var msSignedIn = false;
+      var syncHandle = null;
       var syncBusy = false;
-      var syncPushTimer = null;
-      var syncPollTimer = null;
+      var syncWriteTimer = null;
       var lastSyncCheckAt = 0;
-      var applyingCloud = false;
+      var lastFileModified = 0;
+      var applyingSyncFile = false;
+      var pendingUpload437 = null;
       var localUpdatedAt = Number(lsGet(KEY_UPDATED) || 0) || 0;
-      var pkceMem = "";
 
       function setLocalUpdatedAt(v) {
         localUpdatedAt = v;
         lsSet(KEY_UPDATED, String(v));
       }
-      function msDel(k) {
-        if (typeof memStore !== "undefined") delete memStore[k];
-        try { window.localStorage.removeItem(k); } catch (e) { /* sin almacenamiento */ }
-      }
-      function ssSet(k, v) { pkceMem = v; try { window.sessionStorage.setItem(k, v); } catch (e) { /* respaldo en memoria */ } }
-      function ssGet(k) { try { return window.sessionStorage.getItem(k) || pkceMem; } catch (e) { return pkceMem; } }
+      function markPending437() { lsSet(KEY_PENDING, "1"); }
+      function clearPending437() { lsSet(KEY_PENDING, "0"); }
+      function hasPending437() { return lsGet(KEY_PENDING) === "1"; }
 
-      /* Cada guardado local marca la hora y programa la subida */
+      /* Cada guardado local marca la hora, deja el cambio como
+         pendiente y programa la escritura al archivo (1.5 s) */
       var saveStateOrig437 = saveState;
       saveState = function () {
         saveStateOrig437();
-        if (applyingCloud) return;
+        if (applyingSyncFile) return;
         setLocalUpdatedAt(Date.now());
-        scheduleSyncPush();
+        markPending437();
+        scheduleSyncWrite437();
+        updateSyncStatus437();
       };
-      function scheduleSyncPush() {
-        if (!msSignedIn) return;
-        window.clearTimeout(syncPushTimer);
-        syncPushTimer = window.setTimeout(function () { syncCheck437(); }, 2000);
+      function scheduleSyncWrite437() {
+        if (!syncHandle) return;
+        window.clearTimeout(syncWriteTimer);
+        syncWriteTimer = window.setTimeout(function () { writeSyncFile437(); }, 1500);
+      }
+      /* Al cerrar la pestaña o la app: guardar lo pendiente ya, sin
+         esperar al debounce. Es un mejor esfuerzo: si el navegador no
+         deja completar la escritura al cerrar, el debounce es corto y
+         casi siempre el cambio ya quedó escrito antes. */
+      function flushSyncWrite437() {
+        window.clearTimeout(syncWriteTimer);
+        if (!syncHandle || applyingSyncFile || !hasPending437()) return;
+        writeSyncFile437();
       }
 
-      function b64url437(buf) {
-        return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      /* ---------- IndexedDB: recordar el archivo vinculado ---------- */
+      function idbSyncOpen437() {
+        return new Promise(function (res, rej) {
+          if (!window.indexedDB) { rej(new Error("sin IndexedDB")); return; }
+          var rq = window.indexedDB.open("crm437-sync-idb", 1);
+          rq.onupgradeneeded = function () { rq.result.createObjectStore("kv"); };
+          rq.onsuccess = function () { res(rq.result); };
+          rq.onerror = function () { rej(rq.error); };
+        });
       }
-      function sha256437(str) { return crypto.subtle.digest("SHA-256", new TextEncoder().encode(str)); }
-      function randomStr437(len) { var a = new Uint8Array(len); crypto.getRandomValues(a); return b64url437(a.buffer); }
-
-      function startMicrosoftLogin437() {
-        var verifier = randomStr437(64);
-        ssSet("sw437_pkce_verifier", verifier);
-        sha256437(verifier).then(function (hash) {
-          var p = new URLSearchParams({
-            client_id: AZURE_CLIENT_ID, response_type: "code", redirect_uri: MS_REDIRECT_URI,
-            response_mode: "query", scope: MS_SCOPES, code_challenge: b64url437(hash), code_challenge_method: "S256"
+      function idbSyncSet437(k, v) {
+        return idbSyncOpen437().then(function (db) {
+          return new Promise(function (res, rej) {
+            var tx = db.transaction("kv", "readwrite");
+            tx.objectStore("kv").put(v, k);
+            tx.oncomplete = function () { try { db.close(); } catch (e) {} res(); };
+            tx.onerror = function () { rej(tx.error); };
           });
-          window.location.assign(MS_AUTHORITY + "/oauth2/v2.0/authorize?" + p.toString());
-        });
+        }).catch(function () { /* sin IndexedDB: el vínculo no se recuerda entre sesiones */ });
       }
-      function saveTokens437(tok) {
-        if (tok.access_token) lsSet(TK_ACCESS, tok.access_token);
-        if (tok.refresh_token) lsSet(TK_REFRESH, tok.refresh_token);
-        lsSet(TK_EXPIRES, String(Date.now() + (tok.expires_in || 3600) * 1000));
+      function idbSyncGet437(k) {
+        return idbSyncOpen437().then(function (db) {
+          return new Promise(function (res, rej) {
+            var rq = db.transaction("kv", "readonly").objectStore("kv").get(k);
+            rq.onsuccess = function () { try { db.close(); } catch (e) {} res(rq.result); };
+            rq.onerror = function () { rej(rq.error); };
+          });
+        }).catch(function () { return null; });
       }
-      function clearTokens437() { msDel(TK_ACCESS); msDel(TK_REFRESH); msDel(TK_EXPIRES); }
-      function tokenRequest437(params) {
-        return fetch(MS_AUTHORITY + "/oauth2/v2.0/token", {
-          method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: params
-        }).then(function (res) { return res.json(); }).catch(function () { return {}; });
-      }
-      function exchangeCode437(code) {
-        var body = new URLSearchParams({
-          client_id: AZURE_CLIENT_ID, grant_type: "authorization_code", code: code,
-          redirect_uri: MS_REDIRECT_URI, code_verifier: ssGet("sw437_pkce_verifier") || ""
-        });
-        return tokenRequest437(body).then(function (tok) {
-          if (tok.access_token) { saveTokens437(tok); return true; }
+
+      function syncPerm437(mode, ask) {
+        if (!syncHandle || !syncHandle.queryPermission) return Promise.resolve(true);
+        var opts = { mode: mode };
+        return syncHandle.queryPermission(opts).then(function (st) {
+          if (st === "granted") return true;
+          if (ask && syncHandle.requestPermission) {
+            return syncHandle.requestPermission(opts).then(function (s2) { return s2 === "granted"; });
+          }
           return false;
-        });
+        }).catch(function () { return false; });
       }
-      function ensureFreshToken437() {
-        var expiresAt = parseInt(lsGet(TK_EXPIRES) || "0", 10);
-        if (lsGet(TK_ACCESS) && Date.now() < expiresAt - 60000) return Promise.resolve(true);
-        var refresh = lsGet(TK_REFRESH);
-        if (!refresh) return Promise.resolve(false);
-        var body = new URLSearchParams({
-          client_id: AZURE_CLIENT_ID, grant_type: "refresh_token", refresh_token: refresh, scope: MS_SCOPES
-        });
-        return tokenRequest437(body).then(function (tok) {
-          if (tok.access_token) { saveTokens437(tok); return true; }
-          return false;
-        });
-      }
-      function loadRemote437() {
-        return fetch(ONEDRIVE_FILE_437, { headers: { Authorization: "Bearer " + lsGet(TK_ACCESS) } })
-          .then(function (res) {
-            if (res.status === 404) return null;
-            if (!res.ok) return null;
-            return res.json();
-          })
-          .then(function (data) {
-            if (!data || typeof data !== "object" || !data.state || !Array.isArray(data.state.orders)) return null;
-            return data;
-          })
-          .catch(function () { return null; });
-      }
-      function stateForCloud437() {
+
+      /* ---------- Formato del archivo: el JSON del respaldo + updatedAt ---------- */
+      function syncPayload437() {
         return {
           orders: state.orders, expenses: state.expenses, prices: state.prices,
-          caja: state.caja, nextFolio: state.nextFolio, points: state.points
+          caja: state.caja, nextFolio: state.nextFolio, points: state.points,
+          updatedAt: localUpdatedAt
         };
       }
-      function pushRemote437() {
-        var payload = { app: "crm-437-shoewash", version: 1, updatedAt: localUpdatedAt, state: stateForCloud437() };
-        return fetch(ONEDRIVE_FILE_437, {
-          method: "PUT",
-          headers: { Authorization: "Bearer " + lsGet(TK_ACCESS), "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        }).then(function (res) { return res.ok; }).catch(function () { return false; });
+      /* Acepta el formato del respaldo y, por si acaso, el formato
+         viejo de la nube ({ state: {...}, updatedAt }) */
+      function syncStateOf437(data) {
+        if (!data || typeof data !== "object") return null;
+        if (data.state && typeof data.state === "object" && Array.isArray(data.state.orders)) return data.state;
+        if (Array.isArray(data.orders)) return data;
+        return null;
       }
-      function applyRemote437(remote) {
+      function syncUpdatedOf437(data) {
+        if (!data || typeof data !== "object") return 0;
+        var v = Number(data.updatedAt);
+        if (isFinite(v) && v > 0) return v;
+        var s = syncStateOf437(data);
+        v = s ? Number(s.updatedAt) : 0;
+        return (isFinite(v) && v > 0) ? v : 0;
+      }
+      function syncWeight437(data) {
+        var s = syncStateOf437(data);
+        if (!s) return 0;
+        var n = 0;
+        if (Array.isArray(s.orders)) n += s.orders.length;
+        if (Array.isArray(s.expenses)) n += s.expenses.length;
+        if (Array.isArray(s.points)) n += s.points.length;
+        return n;
+      }
+      function localWeight437() {
+        return (state.orders ? state.orders.length : 0) +
+          (state.expenses ? state.expenses.length : 0) +
+          (state.points ? state.points.length : 0);
+      }
+      function localHasData437() { return localWeight437() > 0; }
+
+      function applySyncData437(data, fileUpdatedAt) {
+        var s = syncStateOf437(data);
+        if (!s) return false;
         var localBg = state.bg;
-        applyingCloud = true;
-        state = sanitizeState(remote.state);
+        applyingSyncFile = true;
+        state = sanitizeState(s);
         state.bg = localBg; // el fondo es de este equipo, no se sincroniza
-        setLocalUpdatedAt(Number(remote.updatedAt) || 0);
+        setLocalUpdatedAt(Number(fileUpdatedAt) || 0);
+        clearPending437();
         saveState();
-        applyingCloud = false;
+        applyingSyncFile = false;
         applyBg();
         refreshServicePrices();
         if (typeof updatePreview === "function") updatePreview();
@@ -2633,152 +2668,335 @@
         else if (currentView === "clientes") renderClients();
         else if (currentView === "resumen") renderResumen();
         else if (currentView === "precios") renderPrecios();
-        else toast("Datos actualizados desde OneDrive");
+        else toast("Datos actualizados desde el archivo de sincronización");
+        return true;
       }
       function markSynced437() {
         lsSet(KEY_LASTSYNC, String(Date.now()));
         updateSyncStatus437();
       }
-      function localHasData437() {
-        return (state.orders && state.orders.length > 0) || (state.expenses && state.expenses.length > 0);
+
+      /* ---------- Escribir el archivo vinculado ---------- */
+      function writeSyncFile437() {
+        if (!syncHandle || applyingSyncFile) return Promise.resolve(false);
+        return syncPerm437("readwrite", false).then(function (ok) {
+          if (!ok) { updateSyncStatus437(); return false; }
+          if (!localHasData437()) {
+            /* Equipo vacío: antes de escribir, mirar el archivo. Si trae
+               datos, se traen aquí en vez de pisarlo con un estado vacío. */
+            return readSyncFile437(false).then(function () { return false; });
+          }
+          return syncHandle.createWritable().then(function (w) {
+            return w.write(JSON.stringify(syncPayload437(), null, 2)).then(function () { return w.close(); });
+          }).then(function () {
+            clearPending437();
+            markSynced437();
+            return syncHandle.getFile().then(function (f) { lastFileModified = f.lastModified; return true; }).catch(function () { return true; });
+          });
+        }).catch(function () { return false; })
+          .then(function (r) { updateSyncStatus437(); return r; });
       }
-      function syncCheck437() {
-        if (!msSignedIn || syncBusy) return Promise.resolve();
+
+      /* ---------- Leer el archivo vinculado y comparar por fecha ---------- */
+      function readSyncFile437(avisar) {
+        if (!syncHandle || syncBusy) return Promise.resolve();
         syncBusy = true;
         lastSyncCheckAt = Date.now();
-        return ensureFreshToken437().then(function (ok) {
-          if (!ok) { setSignedOut437(); return null; }
-          return loadRemote437();
-        }).then(function (remote) {
-          if (!msSignedIn) return null;
-          var remoteAt = remote ? (Number(remote.updatedAt) || 0) : 0;
-          if (remote && remoteAt > localUpdatedAt) {
-            // La nube trae algo más nuevo: se aplica, nunca al revés
-            applyRemote437(remote);
-            markSynced437();
+        return syncPerm437("read", false).then(function (ok) {
+          if (!ok) {
+            if (avisar) toast("Toca «Sincronizar ahora» y acepta el permiso del archivo");
             return null;
           }
-          var remoteHasData = !!(remote && remote.state &&
-            ((remote.state.orders || []).length > 0 || (remote.state.expenses || []).length > 0));
-          if (remote && remoteHasData && !localHasData437()) {
-            // Guarda dura: un equipo vacío NUNCA sube sobre datos reales,
-            // aunque su marca de tiempo sea más nueva (reloj distinto o un
-            // guardado menor antes de conectar). Se aplica la nube.
-            applyRemote437(remote);
+          return syncHandle.getFile().then(function (file) {
+            if (file.lastModified && file.lastModified === lastFileModified) return null; // sin cambios en disco
+            lastFileModified = file.lastModified;
+            return file.text();
+          }).then(function (texto) {
+            if (texto == null) return null;
+            if (!String(texto).trim()) {
+              /* Archivo vacío: nunca borra lo de este equipo; si aquí hay
+                 datos reales, se escriben en el archivo. */
+              if (localHasData437()) return writeSyncFile437().then(function () { return null; });
+              return null;
+            }
+            var data = null;
+            try { data = JSON.parse(texto); } catch (e) { data = null; }
+            if (!syncStateOf437(data)) {
+              if (avisar) toast("El archivo de sincronización no se pudo leer; no se cambió nada");
+              return null;
+            }
+            var remoteAt = syncUpdatedOf437(data);
+            var remoteWeight = syncWeight437(data);
+            if (remoteWeight === 0 && localHasData437()) {
+              /* Archivo sin datos contra equipo con datos: no se aplica */
+              if (avisar) toast("Ese archivo está vacío: se conservaron los datos de este equipo");
+              return null;
+            }
+            if (remoteAt > localUpdatedAt) {
+              /* El archivo trae algo más nuevo: se aplica, nunca al revés */
+              if (applySyncData437(data, remoteAt)) {
+                markSynced437();
+                if (avisar) toast("Datos actualizados desde el archivo de sincronización");
+              }
+              return null;
+            }
+            if (localUpdatedAt > remoteAt && localUpdatedAt > 0) {
+              /* Este equipo trae lo más nuevo: se escribe en el archivo */
+              return writeSyncFile437().then(function () { return null; });
+            }
+            if (remoteAt === 0 && localUpdatedAt === 0 && remoteWeight > 0 && !localHasData437()) {
+              if (applySyncData437(data, 0)) markSynced437();
+              return null;
+            }
+            /* Misma marca: ya están iguales */
+            clearPending437();
             markSynced437();
             return null;
+          });
+        }).catch(function () {
+          if (avisar) toast("No se pudo leer el archivo de sincronización; no se cambió nada");
+        }).then(function () { syncBusy = false; updateSyncStatus437(); });
+      }
+
+      function syncNow437(manual) {
+        if (!syncHandle) {
+          if (manual) toast("Primero vincula tu archivo de sincronización en este equipo");
+          return Promise.resolve(false);
+        }
+        return syncPerm437("readwrite", true).then(function (ok) {
+          if (!ok) { if (manual) toast("Sin permiso del archivo no se puede sincronizar"); return false; }
+          lastFileModified = 0;
+          return readSyncFile437(manual).then(function () { return writeSyncFile437(); }).then(function () { return true; });
+        }).catch(function () { return false; });
+      }
+
+      /* ---------- Vincular / crear el archivo ---------- */
+      function linkSyncFile437() {
+        if (window.showOpenFilePicker) {
+          window.showOpenFilePicker({
+            types: [{ description: "Archivo de sincronización CRM 437", accept: { "application/json": [".json"] } }],
+            multiple: false
+          }).then(function (handles) {
+            if (!handles || !handles[0]) return;
+            syncHandle = handles[0];
+            lastFileModified = 0;
+            updateSyncStatus437();
+            idbSyncSet437("syncFile437", syncHandle);
+            readSyncFile437(true).then(function () {
+              toast("Archivo vinculado: " + (syncHandle && syncHandle.name ? syncHandle.name : SYNC_FILE_NAME_437));
+            });
+          }).catch(function () { /* el usuario canceló el selector */ });
+        } else {
+          toast("Este navegador no deja vincular el archivo: usa Descargar y Subir");
+        }
+      }
+      function createSyncFile437() {
+        if (!localHasData437()) {
+          /* Crear el archivo desde un equipo que abrió en cero lo haría
+             nacer vacío con la marca más nueva, y al sincronizar podría
+             borrar el otro equipo. Se avisa antes. */
+          openModal(function (box) {
+            box.appendChild(el("h2", null, "Este equipo no tiene datos"));
+            box.appendChild(el("p", null, "En este equipo el CRM abrió sin pedidos ni gastos. Si creas el archivo de sincronización aquí, nacerá vacío y podría borrar los datos del otro equipo al sincronizar."));
+            box.appendChild(el("p", null, "Si ya tienes tu archivo sincronizacion-crm-437.json en el OneDrive del negocio, mejor vincúlalo y tus datos llegan solos."));
+            var row = el("div", "row");
+            var b1 = el("button", "btn primary grow", "Vincular el que ya tengo");
+            b1.type = "button";
+            b1.addEventListener("click", function () { closeModal(); linkSyncFile437(); });
+            var b2 = el("button", "btn danger grow", "Crear vacío de todos modos");
+            b2.type = "button";
+            b2.addEventListener("click", function () { closeModal(); doCreateSyncFile437(); });
+            var b3 = el("button", "btn grow", "Cancelar");
+            b3.type = "button";
+            b3.addEventListener("click", closeModal);
+            row.appendChild(b1); row.appendChild(b2); row.appendChild(b3);
+            box.appendChild(row);
+          });
+          return;
+        }
+        doCreateSyncFile437();
+      }
+      function doCreateSyncFile437() {
+        if (window.showSaveFilePicker) {
+          window.showSaveFilePicker({
+            suggestedName: SYNC_FILE_NAME_437,
+            types: [{ description: "Archivo de sincronización CRM 437", accept: { "application/json": [".json"] } }]
+          }).then(function (h) {
+            syncHandle = h;
+            if (localUpdatedAt === 0) setLocalUpdatedAt(Date.now());
+            updateSyncStatus437();
+            idbSyncSet437("syncFile437", syncHandle);
+            writeSyncFile437().then(function () {
+              toast("Archivo creado. En el otro equipo vincúlalo desde la carpeta de OneDrive del negocio");
+            });
+          }).catch(function () { /* el usuario canceló el selector */ });
+        } else {
+          downloadSyncFile437();
+          toast("Tu navegador no deja crear el archivo directo: se descargó. Guárdalo en el OneDrive del negocio como " + SYNC_FILE_NAME_437);
+        }
+      }
+
+      /* ---------- Descargar / Subir (respaldo si no se puede vincular) ---------- */
+      function downloadSyncFile437() {
+        /* Un equipo vacío no estampa marca nueva: su archivo vacío nunca
+           debe ganarle en fecha a los datos reales del otro equipo. */
+        if (localHasData437() && localUpdatedAt === 0) setLocalUpdatedAt(Date.now());
+        var blob = new Blob([JSON.stringify(syncPayload437(), null, 2)], { type: "application/json" });
+        downloadBlob(blob, SYNC_FILE_NAME_437);
+        clearPending437();
+        markSynced437();
+        toast("Archivo de sincronización descargado: guárdalo en el OneDrive del negocio");
+      }
+      function uploadSyncFile437(file) {
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          var data = null;
+          try { data = JSON.parse(String(reader.result)); } catch (e) { data = null; }
+          if (!syncStateOf437(data)) { toast("Ese archivo no es un archivo de sincronización válido"); return; }
+          var remoteAt = syncUpdatedOf437(data);
+          var remoteWeight = syncWeight437(data);
+          var peligro = (remoteWeight === 0 && localHasData437()) ||
+            (remoteAt > 0 && remoteAt < localUpdatedAt && remoteWeight <= localWeight437() && localHasData437());
+          if (peligro) {
+            pendingUpload437 = { data: data, at: remoteAt };
+            openModal(function (box) {
+              box.appendChild(el("h2", null, "Ese archivo borraría tus datos"));
+              box.appendChild(el("p", null, "El archivo que subiste trae menos datos (o está vacío, o es más viejo) que los de este equipo. Si lo aplicas, pierdes lo que tienes aquí."));
+              var row = el("div", "row");
+              var b1 = el("button", "btn primary grow", "Cancelar, conservar los de aquí");
+              b1.type = "button";
+              b1.addEventListener("click", function () { pendingUpload437 = null; closeModal(); });
+              var b2 = el("button", "btn danger grow", "Aplicar de todos modos");
+              b2.type = "button";
+              b2.addEventListener("click", function () {
+                var p = pendingUpload437; pendingUpload437 = null;
+                closeModal();
+                if (p && applySyncData437(p.data, p.at || Date.now())) {
+                  if (syncHandle) writeSyncFile437();
+                  toast("Archivo aplicado");
+                }
+              });
+              row.appendChild(b1); row.appendChild(b2);
+              box.appendChild(row);
+            });
+            return;
           }
-          if (localUpdatedAt > remoteAt && localUpdatedAt > 0) {
-            // Este equipo trae lo más nuevo: se sube
-            return pushRemote437().then(function (done) { if (done) markSynced437(); });
+          if (applySyncData437(data, remoteAt || Date.now())) {
+            if (syncHandle) writeSyncFile437();
+            toast("Datos aplicados desde el archivo de sincronización");
           }
-          if (!remote && localUpdatedAt === 0 && localHasData437()) {
-            // Primera subida de un equipo con datos y sin marca de tiempo
-            setLocalUpdatedAt(Date.now());
-            return pushRemote437().then(function (done) { if (done) markSynced437(); });
-          }
-          return null;
-        }).catch(function () { /* sin red: se intenta en el siguiente ciclo */ })
-          .then(function () { syncBusy = false; });
+        };
+        reader.readAsText(file);
       }
-      function startSyncPoll437() {
-        if (syncPollTimer) window.clearInterval(syncPollTimer);
-        syncPollTimer = window.setInterval(function () {
-          if (document.visibilityState !== "visible") return; // sin sondeo en segundo plano
-          syncCheck437();
-        }, SYNC_INTERVAL_MS);
-      }
-      function setSignedIn437() {
-        msSignedIn = true;
-        startSyncPoll437();
-        updateSyncStatus437();
-        syncCheck437();
-      }
-      function setSignedOut437() {
-        msSignedIn = false;
-        if (syncPollTimer) { window.clearInterval(syncPollTimer); syncPollTimer = null; }
-        updateSyncStatus437();
-      }
+
+      /* ---------- Estado visible: tarjeta y pie ---------- */
       function fmtSyncTime437(ts) {
         try {
           return new Date(ts).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
         } catch (e) { return ""; }
       }
       function updateSyncStatus437() {
+        var pill = document.getElementById("sync-pill");
+        var nameEl = document.getElementById("sync-file-name");
         var st = document.getElementById("sync-status");
-        var bConn = document.getElementById("btn-ms-connect");
-        var bSync = document.getElementById("btn-ms-sync");
-        var bOut = document.getElementById("btn-ms-logout");
-        if (!st || !bConn || !bSync || !bOut) return;
-        if (msSignedIn) {
-          var last = Number(lsGet(KEY_LASTSYNC) || 0) || 0;
-          st.textContent = "Conectado a OneDrive." + (last ? " Última sincronización: " + fmtSyncTime437(last) + "." : " Todavía sin sincronizar desde este equipo.");
-          bConn.style.display = "none";
-          bSync.style.display = "";
-          bOut.style.display = "";
+        var foot = document.getElementById("sync-foot");
+        var last = Number(lsGet(KEY_LASTSYNC) || 0) || 0;
+        var pending = hasPending437();
+        if (syncHandle) {
+          var nm = syncHandle.name || SYNC_FILE_NAME_437;
+          if (pill) { pill.textContent = "🟢 Vinculado"; pill.className = "pill ok"; }
+          if (nameEl) nameEl.textContent = "Archivo vinculado: " + nm;
+          if (st) st.textContent = "Última sincronización: " + (last ? fmtSyncTime437(last) : "todavía no, en este equipo") + "." + (pending ? " Hay cambios pendientes de guardar en el archivo." : " Todo está guardado en el archivo.");
+          if (foot) foot.textContent = "🔄 Sincronizado con " + nm + (last ? " · " + fmtSyncTime437(last) : "") + (pending ? " · cambios pendientes de guardar" : " · todo guardado");
         } else {
-          st.textContent = "No conectado a OneDrive en este equipo. Los datos se guardan solo aquí.";
-          bConn.style.display = "";
-          bSync.style.display = "none";
-          bOut.style.display = "none";
+          if (pill) { pill.textContent = "Sin vincular"; pill.className = "pill warn"; }
+          if (nameEl) nameEl.textContent = "Sin archivo vinculado en este equipo";
+          if (st) st.textContent = (last ? "Última vez que se pasó el archivo a mano: " + fmtSyncTime437(last) + ". " : "") + "Los datos se guardan en este equipo." + (pending ? " Hay cambios que aún no están en el archivo de sincronización." : "");
+          if (foot) foot.textContent = "🔄 Sincronización: vincula el archivo " + SYNC_FILE_NAME_437 + " del OneDrive del negocio (en Precios) para que el celular y la PC compartan los mismos datos.";
         }
       }
-      document.getElementById("btn-ms-connect").addEventListener("click", function () { startMicrosoftLogin437(); });
-      document.getElementById("btn-ms-sync").addEventListener("click", function () {
+
+      /* ---------- Botones de la tarjeta ---------- */
+      document.getElementById("btn-sync-link").addEventListener("click", linkSyncFile437);
+      document.getElementById("btn-sync-create").addEventListener("click", createSyncFile437);
+      document.getElementById("btn-sync-download").addEventListener("click", downloadSyncFile437);
+      document.getElementById("btn-sync-now").addEventListener("click", function () {
         var btn = this;
         btn.disabled = true;
         var old = btn.textContent;
         btn.textContent = "Sincronizando…";
-        syncCheck437().then(function () {
+        syncNow437(true).then(function () {
           btn.textContent = "Sincronizado ✓";
           window.setTimeout(function () { btn.textContent = old; btn.disabled = false; }, 2000);
         });
       });
-      document.getElementById("btn-ms-logout").addEventListener("click", function () {
-        openModal(function (box) {
-          box.appendChild(el("h2", null, "Desconectar OneDrive"));
-          box.appendChild(el("p", null, "Se desconecta OneDrive solo en este equipo. Los datos quedan guardados aquí y también en OneDrive; la sincronización automática se detiene."));
-          var row = el("div", "row");
-          var b1 = el("button", "btn danger grow", "Sí, desconectar");
-          b1.type = "button";
-          b1.addEventListener("click", function () {
-            clearTokens437();
-            setSignedOut437();
-            closeModal();
-            toast("OneDrive desconectado en este equipo");
-          });
-          var b2 = el("button", "btn grow", "Cancelar");
-          b2.type = "button";
-          b2.addEventListener("click", closeModal);
-          row.appendChild(b1); row.appendChild(b2);
-          box.appendChild(row);
-        });
+      document.getElementById("sync-file-input").addEventListener("change", function () {
+        var f = this.files && this.files[0];
+        this.value = "";
+        if (f) uploadSyncFile437(f);
       });
-      /* Al volver a la pestaña: revisar (con freno de 45 s para no repetir) */
-      document.addEventListener("visibilitychange", function () {
-        if (document.visibilityState === "visible" && msSignedIn && Date.now() - lastSyncCheckAt > 45000) {
-          syncCheck437();
-        }
-      });
-      /* Arranque de la sincronización: canje del código de Microsoft o sesión guardada */
-      (function initSync437() {
-        updateSyncStatus437();
-        var code = null;
-        try { code = new URLSearchParams(window.location.search).get("code"); } catch (e) { code = null; }
-        if (code) {
-          exchangeCode437(code).then(function (ok) {
-            try { window.history.replaceState({}, document.title, MS_REDIRECT_URI); } catch (e) { /* iframe sin permiso */ }
-            if (ok) { setSignedIn437(); toast("Conectado a OneDrive"); }
-            else updateSyncStatus437();
-          });
+      /* Salir: guardado inmediato de todos los cambios del día en el
+         archivo de sincronización, sin esperar al debounce, con aviso
+         de que ya se puede cerrar la pestaña. */
+      document.getElementById("btn-sync-exit").addEventListener("click", function () {
+        var btn = this;
+        if (!syncHandle) {
+          toast("En este equipo no hay archivo vinculado: los cambios están guardados aquí, pero no en el archivo de sincronización");
           return;
         }
-        if (lsGet(TK_ACCESS) || lsGet(TK_REFRESH)) {
-          ensureFreshToken437().then(function (ok) {
-            if (ok) setSignedIn437();
-            else { clearTokens437(); setSignedOut437(); }
-          });
+        btn.disabled = true;
+        var old = btn.textContent;
+        btn.textContent = "Guardando…";
+        var fallo = function () {
+          btn.textContent = old;
+          btn.disabled = false;
+          toast("No se pudo guardar en el archivo; revisa el permiso e intenta de nuevo");
+        };
+        window.clearTimeout(syncWriteTimer);
+        syncPerm437("readwrite", true).then(function (ok) {
+          if (!ok) { fallo(); return; }
+          lastFileModified = 0;
+          readSyncFile437(false).then(function () { return writeSyncFile437(); }).then(function () {
+            if (hasPending437()) { fallo(); return; }
+            btn.textContent = old;
+            btn.disabled = false;
+            toast("Cambios guardados, ya puedes cerrar la pestaña");
+          }).catch(function () { fallo(); });
+        }).catch(function () { fallo(); });
+      });
+
+      /* Al volver a la pestaña: revisar (con freno de 15 s para no repetir) */
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible" && syncHandle && Date.now() - lastSyncCheckAt > 15000) {
+          readSyncFile437(false);
         }
+      });
+      /* Al cerrar la pestaña o la app: guardar lo pendiente al momento */
+      window.addEventListener("pagehide", flushSyncWrite437);
+      window.addEventListener("beforeunload", flushSyncWrite437);
+      /* Arranque: limpiar los restos de la sincronización vieja con
+         Microsoft (tokens guardados) y recuperar el archivo vinculado */
+      (function initSync437() {
+        try {
+          window.localStorage.removeItem("sw437_ms_access_token");
+          window.localStorage.removeItem("sw437_ms_refresh_token");
+          window.localStorage.removeItem("sw437_ms_expires_at");
+        } catch (e) { /* sin almacenamiento */ }
+        if (typeof memStore !== "undefined") {
+          delete memStore["sw437_ms_access_token"];
+          delete memStore["sw437_ms_refresh_token"];
+          delete memStore["sw437_ms_expires_at"];
+        }
+        updateSyncStatus437();
+        idbSyncGet437("syncFile437").then(function (h) {
+          if (h) {
+            syncHandle = h;
+            lastSyncCheckAt = Date.now();
+            updateSyncStatus437();
+            readSyncFile437(false);
+          }
+        });
       })();
     </script>
   </body>
