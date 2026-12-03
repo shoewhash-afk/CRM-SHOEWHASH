@@ -600,7 +600,7 @@
         { day: "Jueves",    text: "Pintura y restauración con 10% de descuento." },
         { day: "Viernes",   text: "Lavado + blanqueamiento a $160 por par." },
         { day: "Sábado",    text: "Trae 2 pares y ambos tienen 10% de descuento." },
-        { day: "Cualquier día", text: "De 6 pares en adelante, el lavado baja a $80 por par (normal o gamuza). Los extras van a precio de menú." }
+        { day: "Cualquier día", text: "De 5 artículos con lavada en adelante (tenis, gamuza y gorras, también mixto), solo la lavada baja a $80 por artículo, el día que sea. Pintura, blanqueo, planchado, agujetas y exprés se cobran aparte, a precio de menú." }
       ];
       var DAY_NAMES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
@@ -858,11 +858,21 @@
          del pedido es la suma de los renglones.
          - Mar: gorras 10% · Mié: 3ª limpieza profunda al 50%
          - Jue: pintura/restauración 10% · Vie: lavado+blanqueo $160/par
-         - Sáb: 2+ pares, 10% a todo el pedido
-         - 6+ pares (mismo cliente y día): lavado a $80/par
-         Los conteos de Mié/Sáb/6+ suman TODOS los pedidos del mismo
-         cliente que entraron el mismo día.
+         - Sáb: 2+ pares (solo tenis y gamuza), 10% a todo el pedido
+         - 5+ artículos con lavada (tenis, gamuza y gorras, también
+           mixto; mismo cliente y día): SOLO la lavada a $80 por
+           artículo, cualquier día, con prioridad sobre las demás
+           promos. Los extras (pintura, blanqueo, planchado,
+           agujetas, exprés) van siempre aparte, a precio de menú.
+         Los conteos de Mié/Sáb/volumen suman TODOS los pedidos del
+         mismo cliente que entraron el mismo día.
          ============================================================ */
+      // ¿Este renglón del borrador trae lavada? (lavado de su tipo o combo)
+      function draftRowHasWash(it, draft) {
+        var svcs = Array.isArray(it.services) ? it.services : ((draft && draft.services) || []);
+        var wid = it.type === "gamuza" ? "limp_gamuza" : (it.type === "gorra" ? "limp_gorra" : "limp");
+        return svcs.indexOf(wid) !== -1 || svcs.indexOf("limp_blanq") !== -1;
+      }
       function computePrice(draft) {
         var prices = state.prices;
         var wd = weekdayOf(draft.entryDate);
@@ -870,7 +880,7 @@
 
         // Grupo: mismo cliente, mismo día de entrada (sin contar este pedido si se edita)
         var key = clientKey(draft.client);
-        var groupPairs = 0, groupDeep = 0;
+        var groupPairs = 0, groupDeep = 0, groupWash = 0;
         state.orders.forEach(function (o) {
           if (draft.id && o.id === draft.id) return;
           if (o.entryDate !== draft.entryDate) return;
@@ -878,12 +888,19 @@
           (o.items || []).forEach(function (it) {
             if (it.type === "tenis" || it.type === "gamuza") groupPairs++;
             if (isDeepWash(o, it)) groupDeep++;
+            if (rowHasWash(o, it)) groupWash++;
           });
         });
-        var myPairs = 0;
-        items.forEach(function (it) { if (it.type === "tenis" || it.type === "gamuza") myPairs++; });
+        var myPairs = 0, myWash = 0;
+        items.forEach(function (it) {
+          if (it.type === "tenis" || it.type === "gamuza") myPairs++;
+          if (draftRowHasWash(it, draft)) myWash++;
+        });
         var totalPairsGroup = groupPairs + myPairs;
-        var sixPlus = totalPairsGroup >= 6;
+        // Volumen: 5+ artículos CON LAVADA (tenis, gamuza y gorras,
+        // también mixto) del mismo cliente y día de entrada.
+        var totalWashGroup = groupWash + myWash;
+        var volume = totalWashGroup >= 5;
 
         var lines = [];
         var subtotal = 0;
@@ -925,28 +942,40 @@
             freeWashLine = itemIdx;
             promosUsed.free = true;
           }
-          // Viernes: lavado + blanqueo a $160 el par
+          // Volumen 5+ (prioridad sobre las promos del día): SOLO la
+          // lavada baja a $80 por artículo, sea tenis, gamuza o gorra.
+          // El blanqueo y demás extras NO entran en los $80: se cobran
+          // aparte, siempre a precio completo de menú.
+          var rowVolume = false;
+          if (volume && (wash > 0 || hasCombo)) {
+            if (wash > 0) {
+              wash = 80;
+              rowVolume = true;
+              promosUsed.vol = true;
+            }
+            // En combo, la parte de blanqueo se cobra al precio de
+            // menú del blanqueamiento, aparte de los $80 de la lavada
+            // (también si esa lavada salió gratis con puntos).
+            if (hasCombo) blanqPart = prices["blanq"] || 0;
+          }
+          // Viernes: lavado + blanqueo a $160 el par (no aplica si ya
+          // va la regla de volumen, que tiene prioridad)
           var fridayFlat = false;
-          if (wd === 5 && isPair && wash > 0 && blanqPart > 0) {
+          if (!volume && wd === 5 && isPair && wash > 0 && blanqPart > 0) {
             wash = 160; blanqPart = 0; fridayFlat = true;
             promosUsed.fri = true;
-          }
-          // 6+ pares: el lavado baja a $80 (no aplica si ya va en combo viernes)
-          if (!fridayFlat && sixPlus && isPair && wash > 0) {
-            if (wash !== 80) promosUsed.six = true;
-            wash = 80;
           }
           // Miércoles: cada 3ª limpieza profunda al 50% (conteo del grupo)
           var isDeep = (hasWash && (type === "tenis" || type === "gamuza")) || hasCombo;
           if (isDeep) {
             deepSeen++;
-            if (wd === 3 && deepSeen % 3 === 0 && wash > 0) {
+            if (!volume && wd === 3 && deepSeen % 3 === 0 && wash > 0) {
               wash = wash / 2;
               promosUsed.wed = true;
             }
           }
           // Martes: gorras 10%
-          if (wd === 2 && type === "gorra" && wash > 0) {
+          if (!volume && wd === 2 && type === "gorra" && wash > 0) {
             wash = wash * 0.9;
             promosUsed.tue = true;
           }
@@ -960,7 +989,9 @@
             if (!svcs[sd.id]) return;
             if (sd.types.indexOf(type) === -1) return;
             var amt = prices[sd.id] || 0;
-            if (wd === 4 && (sd.id === "restauracion" || sd.id === "retoque")) {
+            // Con la regla de volumen los extras van a precio completo
+            // de menú: el 10% del jueves no se les aplica.
+            if (!volume && wd === 4 && (sd.id === "restauracion" || sd.id === "retoque")) {
               amt = amt * 0.9;
               promosUsed.thu = true;
             }
@@ -974,8 +1005,11 @@
 
         var total = subtotal;
         if (draft.express) total += prices["expres"] || 0;
-        // Sábado: 2+ pares en el grupo → 10% a todo el pedido
-        if (wd === 6 && totalPairsGroup >= 2 && total > 0) {
+        // Sábado: 2+ pares en el grupo (solo tenis y gamuza; las
+        // gorras no son pares) → 10% a todo el pedido. No aplica si
+        // ya va la regla de volumen, que tiene prioridad: con volumen
+        // la lavada queda en $80 y los extras a precio de menú.
+        if (!volume && wd === 6 && totalPairsGroup >= 2 && total > 0) {
           total = total * 0.9;
           promosUsed.sat = true;
         }
@@ -987,9 +1021,9 @@
         if (promosUsed.thu) notes.push("Jueves: pintura/restauración −10%");
         if (promosUsed.fri) notes.push("Viernes: lavado + blanqueo $160/par");
         if (promosUsed.sat) notes.push("Sábado: 2 pares −10%");
-        if (promosUsed.six) notes.push("6+ pares: lavado a $80/par");
+        if (promosUsed.vol) notes.push("5+ artículos: solo lavada a $80 c/u");
         if (promosUsed.free) notes.push("Lavada gratis con puntos");
-        return { total: total, subtotal: Math.round(subtotal * 100) / 100, lines: lines, promos: notes, pairsGroup: totalPairsGroup, freeWashLine: freeWashLine };
+        return { total: total, subtotal: Math.round(subtotal * 100) / 100, lines: lines, promos: notes, pairsGroup: totalPairsGroup, washGroup: totalWashGroup, freeWashLine: freeWashLine };
       }
       function isDeepWash(order, item) {
         if (item.type !== "tenis" && item.type !== "gamuza") return false;
@@ -1482,8 +1516,13 @@
         });
         var pairs = draft.items.filter(function (i) { return i.type !== "gorra"; }).length;
         var gorras = draft.items.length - pairs;
+        var myWashRows = draft.items.filter(function (i) {
+          return i.services && (i.services.indexOf("limp") !== -1 || i.services.indexOf("limp_gamuza") !== -1 ||
+            i.services.indexOf("limp_gorra") !== -1 || i.services.indexOf("limp_blanq") !== -1);
+        }).length;
         $("#prev-detail").textContent = draft.items.length + " artículo(s)" +
-          (r.pairsGroup > pairs ? " · " + r.pairsGroup + " pares del cliente hoy" : "");
+          (r.pairsGroup > pairs ? " · " + r.pairsGroup + " pares del cliente hoy" : "") +
+          (r.washGroup > myWashRows ? " · " + r.washGroup + " con lavada del cliente hoy" : "");
         var pp = $("#prev-promos");
         pp.innerHTML = "";
         r.promos.forEach(function (p) {
