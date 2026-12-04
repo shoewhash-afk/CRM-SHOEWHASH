@@ -1719,24 +1719,29 @@
           var sy = (portadaImg.naturalHeight - sh) * 0.62; // el logo va en la mitad baja de la foto
           ctx.drawImage(portadaImg, sx, sy, sw, sh, 0, 0, W, IMG_H);
         }
-        // Banda azul (degradado como el letrero) con el título del ticket
-        var headGrad = ctx.createLinearGradient(0, IMG_H, W, HEAD_H);
-        headGrad.addColorStop(0, "#37b9e8");
-        headGrad.addColorStop(0.55, "#1593c6");
-        headGrad.addColorStop(1, "#0b6ea3");
-        ctx.fillStyle = headGrad; ctx.fillRect(0, IMG_H, W, HEAD_H - IMG_H);
-        ctx.fillStyle = "#ffffff";
+        // Banda del título: azul como el letrero, o verde claro cuando ya
+        // está entregado (las letras del título van en verde oscuro)
+        if (o.delivered) {
+          ctx.fillStyle = "#e2f2e6"; ctx.fillRect(0, IMG_H, W, HEAD_H - IMG_H);
+        } else {
+          var headGrad = ctx.createLinearGradient(0, IMG_H, W, HEAD_H);
+          headGrad.addColorStop(0, "#37b9e8");
+          headGrad.addColorStop(0.55, "#1593c6");
+          headGrad.addColorStop(1, "#0b6ea3");
+          ctx.fillStyle = headGrad; ctx.fillRect(0, IMG_H, W, HEAD_H - IMG_H);
+        }
+        ctx.fillStyle = o.delivered ? "#1e7a3c" : "#ffffff";
         ctx.textAlign = "center";
         if (!portadaImg) {
           ctx.font = "700 44px 'Barlow Condensed', sans-serif";
           ctx.fillText("437 SHOE WASH", W / 2, 62);
         }
         ctx.font = "700 52px 'Barlow Condensed', sans-serif";
-        // El título cambia según el estado: recibido, pagado o listo
-        var ticketTitle = o.delivered ? "¡TU PEDIDO ESTÁ LISTO!" : (st === "paid" ? "¡TU PEDIDO ESTÁ PAGADO!" : "¡TU PEDIDO FUE RECIBIDO!");
+        // El título cambia según el estado: recibido, pagado o entregado
+        var ticketTitle = o.delivered ? "¡TU PEDIDO FUE ENTREGADO!" : (st === "paid" ? "¡TU PEDIDO ESTÁ PAGADO!" : "¡TU PEDIDO FUE RECIBIDO!");
         ctx.fillText(ticketTitle, W / 2, portadaImg ? IMG_H + 62 : 122);
         ctx.font = "500 24px 'Barlow', sans-serif";
-        ctx.fillStyle = "#d6f0fd";
+        ctx.fillStyle = o.delivered ? "#2c6e44" : "#d6f0fd";
         ctx.fillText("Folio #" + o.folio + " · " + fmtDate(o.entryDate), W / 2, portadaImg ? IMG_H + 96 : 152);
         // Cliente
         ctx.textAlign = "left";
@@ -1879,7 +1884,7 @@
         // El mensaje cambia según el estado: recibido, pagado o listo
         var text;
         if (o.delivered) {
-          text = "¡Hola " + (o.client || "") + "! Tu pedido #" + o.folio + " de 437 Shoe Wash está listo. Ya quedó entregado. " +
+          text = "¡Hola " + (o.client || "") + "! Tu pedido #" + o.folio + " de 437 Shoe Wash fue entregado. " +
             (st === "paid" ? "Ya quedó pagado. ¡Gracias!" : "Tu $ a pagar es: " + money(saldo) + ".") + ptsTxt;
         } else if (st === "paid") {
           text = "¡Hola " + (o.client || "") + "! Tu pedido #" + o.folio + " de 437 Shoe Wash ya quedó pagado. Aún está en proceso, te avisamos cuando esté listo para recogerlo. ¡Gracias!" + ptsTxt;
