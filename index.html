@@ -219,6 +219,8 @@
       .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
       .btn.primary:hover { background: var(--accent-strong); }
       .btn.green { background: var(--green); border-color: var(--green); color: #fff; }
+      .btn.orange { background: #cc5500; border-color: #cc5500; color: #fff; }
+      .btn.orange:hover { background: #a84400; border-color: #a84400; }
       .btn.wa { background: #075e54; border-color: #075e54; color: #fff; }
       .btn.wa:hover { background: #0a7a6c; border-color: #0a7a6c; }
       .btn.danger { background: transparent; border-color: var(--red); color: var(--red); }
@@ -1182,7 +1184,7 @@
           actions.appendChild(btnAbono);
         }
         if (!o.delivered) {
-          var btnListo = el("button", "btn sm" + (o.ready ? " ghost" : " primary"), o.ready ? "Quitar listo" : "Marcar listo");
+          var btnListo = el("button", "btn sm" + (o.ready ? " ghost" : " orange"), o.ready ? "Quitar listo" : "Marcar listo");
           btnListo.type = "button";
           btnListo.addEventListener("click", function () { toggleReady(o.id); });
           actions.appendChild(btnListo);
