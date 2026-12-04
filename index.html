@@ -235,6 +235,7 @@
       .pill.promo { background: var(--accent-soft); color: var(--accent-strong); }
       .pill.out { background: var(--red-soft); color: var(--red); }
       .pill.deliv { background: var(--accent-soft); color: var(--accent-strong); }
+      .pill.ready { background: var(--accent-soft); color: var(--accent-strong); }
       .pill.ok { background: var(--green-soft); color: var(--green); }
       .pill.warn { background: var(--amber-soft); color: var(--amber); }
       .syncfoot { text-align: center; font-size: 0.8rem; color: var(--muted); padding: 0.75rem 0.5rem 1.5rem; }
@@ -646,6 +647,8 @@
           // fecha de entrega puesta al cobrar, así que si la tienen ya
           // quedaron entregados; si no, siguen por entregar en el negocio.
           if (typeof o.delivered !== "boolean") o.delivered = !!o.deliveryDate;
+          // Listo para recoger: los pedidos viejos no lo traen, nacen en proceso.
+          if (typeof o.ready !== "boolean") o.ready = false;
           // Migración: pedidos viejos traían los servicios a nivel pedido;
           // se reparten a cada artículo según su tipo (como se cobraban).
           o.items.forEach(function (it) {
@@ -1065,9 +1068,9 @@
         return '<span class="pill pending">POR PAGAR</span>';
       }
       function deliveryPill(o) {
-        return o.delivered
-          ? '<span class="pill deliv">ENTREGADO</span>'
-          : '<span class="pill partial">POR ENTREGAR</span>';
+        if (o.delivered) return '<span class="pill deliv">ENTREGADO</span>';
+        if (o.ready) return '<span class="pill ready">LISTO</span>';
+        return '<span class="pill partial">POR ENTREGAR</span>';
       }
       function renderOrders() {
         var q = ($("#q").value || "").trim().toLowerCase();
@@ -1116,7 +1119,7 @@
         var nameWrap = el("div", "grow");
         nameWrap.appendChild(el("div", "client-name", o.client || "Sin nombre"));
         var meta = el("div", "small muted",
-          "Entrada: " + fmtDate(o.entryDate) + (o.delivered && o.deliveryDate ? " · Entregado: " + fmtDate(o.deliveryDate) : ""));
+          "Entrada: " + fmtDate(o.entryDate) + (o.delivered && o.deliveryDate ? " · Entregado: " + fmtDate(o.deliveryDate) : (o.ready && o.readyDate ? " · Listo: " + fmtDate(o.readyDate) : "")));
         nameWrap.appendChild(meta);
         head.appendChild(nameWrap);
         var pillWrap = el("span");
@@ -1177,6 +1180,12 @@
           btnAbono.type = "button";
           btnAbono.addEventListener("click", function () { openAbonos(o.id); });
           actions.appendChild(btnAbono);
+        }
+        if (!o.delivered) {
+          var btnListo = el("button", "btn sm" + (o.ready ? " ghost" : " primary"), o.ready ? "Quitar listo" : "Marcar listo");
+          btnListo.type = "button";
+          btnListo.addEventListener("click", function () { toggleReady(o.id); });
+          actions.appendChild(btnListo);
         }
         var btnDeliv = el("button", "btn sm" + (o.delivered ? " ghost" : " primary"), o.delivered ? "Quitar entregado" : "Marcar entregado");
         btnDeliv.type = "button";
@@ -1248,6 +1257,23 @@
           openTicket(id);
         } else {
           toast("Pedido #" + o.folio + " otra vez por entregar");
+        }
+      }
+      // Listo para recoger: el pedido ya quedó lavado y se avisa al
+      // cliente para que venga por él. No entrega el pedido ni da puntos
+      // (los puntos llegan solo cuando además está pagado y entregado).
+      function toggleReady(id) {
+        var o = findOrder(id);
+        if (!o) return;
+        o.ready = !o.ready;
+        o.readyDate = o.ready ? todayStr() : null;
+        saveState();
+        renderOrders();
+        if (o.ready) {
+          toast("Pedido #" + o.folio + " listo para recoger");
+          openTicket(id);
+        } else {
+          toast("Pedido #" + o.folio + " otra vez en proceso");
         }
       }
       function confirmDeleteOrder(id) {
@@ -1639,7 +1665,7 @@
             id: uid(),
             folio: state.nextFolio++,
             client: draft.client, phone: draft.phone,
-            entryDate: draft.entryDate, deliveryDate: null, delivered: false,
+            entryDate: draft.entryDate, deliveryDate: null, delivered: false, ready: false, readyDate: null,
             items: draft.items, services: draft.services, express: draft.express,
             total: r.total, promoNote: r.promos.join(" · "),
             payments: [], createdAt: Date.now(),
@@ -1737,8 +1763,8 @@
           ctx.fillText("437 SHOE WASH", W / 2, 62);
         }
         ctx.font = "700 52px 'Barlow Condensed', sans-serif";
-        // El título cambia según el estado: recibido, pagado o entregado
-        var ticketTitle = o.delivered ? "¡TU PEDIDO FUE ENTREGADO!" : (st === "paid" ? "¡TU PEDIDO ESTÁ PAGADO!" : "¡TU PEDIDO FUE RECIBIDO!");
+        // El título cambia según el estado: recibido, pagado, listo o entregado
+        var ticketTitle = o.delivered ? "¡TU PEDIDO FUE ENTREGADO!" : (o.ready ? "¡TU PEDIDO ESTÁ LISTO!" : (st === "paid" ? "¡TU PEDIDO ESTÁ PAGADO!" : "¡TU PEDIDO FUE RECIBIDO!"));
         ctx.fillText(ticketTitle, W / 2, portadaImg ? IMG_H + 62 : 122);
         ctx.font = "500 24px 'Barlow', sans-serif";
         ctx.fillStyle = o.delivered ? "#2c6e44" : "#d6f0fd";
@@ -1752,7 +1778,7 @@
         // avisa que aún está en proceso
         ctx.font = "600 24px 'Barlow', sans-serif";
         ctx.fillStyle = o.delivered ? "#1e7a3c" : "#9a6a00";
-        ctx.fillText(o.delivered ? ("Entregado: " + fmtDate(o.deliveryDate)) : "Por entregar — te avisamos cuando esté listo", 44, 258 + dy);
+        ctx.fillText(o.delivered ? ("Entregado: " + fmtDate(o.deliveryDate)) : (o.ready ? "Listo — puedes pasar a recogerlo" : "Por entregar — te avisamos cuando esté listo"), 44, 258 + dy);
         var y = 292 + dy;
         ctx.font = "600 25px 'Barlow', sans-serif";
         ctx.fillStyle = "#5d7d90";
@@ -1885,6 +1911,9 @@
         var text;
         if (o.delivered) {
           text = "¡Hola " + (o.client || "") + "! Tu pedido #" + o.folio + " de 437 Shoe Wash fue entregado. " +
+            (st === "paid" ? "Ya quedó pagado. ¡Gracias!" : "Tu $ a pagar es: " + money(saldo) + ".") + ptsTxt;
+        } else if (o.ready) {
+          text = "¡Hola " + (o.client || "") + "! Tu pedido #" + o.folio + " de 437 Shoe Wash está listo. Puedes pasar a recogerlo. " +
             (st === "paid" ? "Ya quedó pagado. ¡Gracias!" : "Tu $ a pagar es: " + money(saldo) + ".") + ptsTxt;
         } else if (st === "paid") {
           text = "¡Hola " + (o.client || "") + "! Tu pedido #" + o.folio + " de 437 Shoe Wash ya quedó pagado. Aún está en proceso, te avisamos cuando esté listo para recogerlo. ¡Gracias!" + ptsTxt;
@@ -2466,7 +2495,7 @@
           reg.push([o.folio, o.entryDate || "", o.deliveryDate || "", o.client || "", o.phone || "", articulo, marca,
             (o.items || []).length, orderServicesUnion(o).map(svcName).join(", ") + (o.express ? ", Servicio Exprés" : ""),
             o.total, paid, Math.max(0, Math.round((o.total - paid) * 100) / 100),
-            (st === "paid" ? "Pagado" : (st === "partial" ? "Abonado" : "Por pagar")) + (o.delivered ? " · Entregado" : " · Por entregar")]);
+            (st === "paid" ? "Pagado" : (st === "partial" ? "Abonado" : "Por pagar")) + (o.delivered ? " · Entregado" : (o.ready ? " · Listo" : " · Por entregar"))]);
         });
         var wk = weekRange(todayStr()), mo = monthRange(todayStr());
         var res = [["Resumen", "Semana " + wk.a + " a " + wk.b, "Mes " + mo.a + " a " + mo.b],
