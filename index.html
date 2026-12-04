@@ -567,6 +567,24 @@
         lsSet(LS_KEY, s);
         lsSet(LS_MIRROR, s);
       }
+      // Nombre del cliente en formato Título: primera letra de cada
+      // palabra en mayúscula y el resto en minúscula ("juan pérez" →
+      // "Juan Pérez", "BALVUENA" → "Balvuena"). Las partículas (de, del,
+      // la, las, los, y) quedan en minúscula salvo que abran el nombre.
+      // VA ANTES DE loadState: la migración de nombres corre al cargar,
+      // y si esta lista no existe todavía, la carga falla y el CRM se
+      // abre en cero aunque los datos sigan guardados.
+      var NAME_PARTICLES = { "de": 1, "del": 1, "la": 1, "las": 1, "los": 1, "y": 1, "e": 1 };
+      function titleCaseName(name) {
+        return String(name || "").trim().replace(/\s+/g, " ").split(" ").map(function (w, i) {
+          var low = w.toLowerCase();
+          if (i > 0 && NAME_PARTICLES[low]) return low;
+          return w.split("-").map(function (p) {
+            var pl = p.toLowerCase();
+            return pl.charAt(0).toUpperCase() + pl.slice(1);
+          }).join("-");
+        }).join(" ");
+      }
       function loadState() {
         var raw = lsGet(LS_KEY);
         if (!raw) raw = lsGet(LS_MIRROR);
@@ -652,8 +670,9 @@
           // Listo para recoger: los pedidos viejos no lo traen, nacen en proceso.
           if (typeof o.ready !== "boolean") o.ready = false;
           // Nombre del cliente en formato Título (los viejos quedaron
-          // en mayúsculas o minúsculas según se escribieron).
-          if (o.client) o.client = titleCaseName(o.client);
+          // en mayúsculas o minúsculas según se escribieron). Si un nombre
+          // raro fallara, se deja como estaba: nunca debe tumbar la carga.
+          if (o.client) { try { o.client = titleCaseName(o.client); } catch (e) {} }
           // Migración: pedidos viejos traían los servicios a nivel pedido;
           // se reparten a cada artículo según su tipo (como se cobraban).
           o.items.forEach(function (it) {
@@ -700,21 +719,6 @@
       }
       function weekdayOf(s) { var d = parseDate(s); return d ? d.getDay() : -1; }
       function clientKey(name) { return String(name || "").trim().toLowerCase().replace(/\s+/g, " "); }
-      // Nombre del cliente en formato Título: primera letra de cada
-      // palabra en mayúscula y el resto en minúscula ("juan pérez" →
-      // "Juan Pérez", "BALVUENA" → "Balvuena"). Las partículas (de, del,
-      // la, las, los, y) quedan en minúscula salvo que abran el nombre.
-      var NAME_PARTICLES = { "de": 1, "del": 1, "la": 1, "las": 1, "los": 1, "y": 1, "e": 1 };
-      function titleCaseName(name) {
-        return String(name || "").trim().replace(/\s+/g, " ").split(" ").map(function (w, i) {
-          var low = w.toLowerCase();
-          if (i > 0 && NAME_PARTICLES[low]) return low;
-          return w.split("-").map(function (p) {
-            var pl = p.toLowerCase();
-            return pl.charAt(0).toUpperCase() + pl.slice(1);
-          }).join("-");
-        }).join(" ");
-      }
       function phoneDigits(p) { return String(p || "").replace(/\D/g, ""); }
       function waLink(phone, text) {
         var d = phoneDigits(phone);
