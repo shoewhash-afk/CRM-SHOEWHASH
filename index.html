@@ -585,6 +585,17 @@
           }).join("-");
         }).join(" ");
       }
+      // Teléfono del cliente guardado en sus pedidos anteriores (el más
+      // reciente con teléfono): así al mandar por WhatsApp ya no se
+      // escribe otra vez.
+      function lastPhoneForClient(key) {
+        if (!key) return "";
+        for (var i = state.orders.length - 1; i >= 0; i--) {
+          var o = state.orders[i];
+          if (o && clientKey(o.client) === key && o.phone && String(o.phone).trim()) return String(o.phone).trim();
+        }
+        return "";
+      }
       function loadState() {
         var raw = lsGet(LS_KEY);
         if (!raw) raw = lsGet(LS_MIRROR);
@@ -1603,6 +1614,14 @@
         var zone = $("#points-zone");
         var cb = $("#in-freewash");
         var key = clientKey($("#in-client").value);
+        // Si el cliente ya tiene pedidos con teléfono, se pone solo para
+        // mandar por WhatsApp sin volver a escribirlo (nunca pisa lo que
+        // ya escribiste en el campo).
+        var ph = $("#in-phone");
+        if (ph && !ph.value.trim() && key) {
+          var prevPhone = lastPhoneForClient(key);
+          if (prevPhone) ph.value = prevPhone;
+        }
         var eo = editingId ? findOrder(editingId) : null;
         var editingFree = !!(eo && eo.freeWashUsed);
         var avail = freeWashAvailableForForm();
@@ -1973,8 +1992,21 @@
           // PC / sin compartir archivos: descarga + WhatsApp con texto
           downloadBlob(blob, "ticket-437-folio-" + o.folio + ".png");
           var wa = waLink(o.phone, text);
-          if (wa) window.open(wa, "_blank");
-          toast("Ticket descargado: adjúntalo en WhatsApp");
+          if (wa) {
+            window.open(wa, "_blank");
+            toast("Ticket descargado: adjúntalo en WhatsApp");
+          } else {
+            // Sin teléfono: se copia el texto y se abre WhatsApp para
+            // elegir el chat a mano (el número no se puede buscar por
+            // nombre: WhatsApp no tiene directorio).
+            try {
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).catch(function () {});
+              }
+            } catch (e) {}
+            window.open("https://web.whatsapp.com/", "_blank");
+            toast("Sin teléfono registrado: texto copiado, elige el chat en WhatsApp, pega el texto y adjunta la imagen");
+          }
         }, "image/png");
       }
       function downloadBlob(blob, name) {
