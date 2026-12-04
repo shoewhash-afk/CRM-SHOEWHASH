@@ -651,6 +651,9 @@
           if (typeof o.delivered !== "boolean") o.delivered = !!o.deliveryDate;
           // Listo para recoger: los pedidos viejos no lo traen, nacen en proceso.
           if (typeof o.ready !== "boolean") o.ready = false;
+          // Nombre del cliente en formato Título (los viejos quedaron
+          // en mayúsculas o minúsculas según se escribieron).
+          if (o.client) o.client = titleCaseName(o.client);
           // Migración: pedidos viejos traían los servicios a nivel pedido;
           // se reparten a cada artículo según su tipo (como se cobraban).
           o.items.forEach(function (it) {
@@ -697,6 +700,21 @@
       }
       function weekdayOf(s) { var d = parseDate(s); return d ? d.getDay() : -1; }
       function clientKey(name) { return String(name || "").trim().toLowerCase().replace(/\s+/g, " "); }
+      // Nombre del cliente en formato Título: primera letra de cada
+      // palabra en mayúscula y el resto en minúscula ("juan pérez" →
+      // "Juan Pérez", "BALVUENA" → "Balvuena"). Las partículas (de, del,
+      // la, las, los, y) quedan en minúscula salvo que abran el nombre.
+      var NAME_PARTICLES = { "de": 1, "del": 1, "la": 1, "las": 1, "los": 1, "y": 1, "e": 1 };
+      function titleCaseName(name) {
+        return String(name || "").trim().replace(/\s+/g, " ").split(" ").map(function (w, i) {
+          var low = w.toLowerCase();
+          if (i > 0 && NAME_PARTICLES[low]) return low;
+          return w.split("-").map(function (p) {
+            var pl = p.toLowerCase();
+            return pl.charAt(0).toUpperCase() + pl.slice(1);
+          }).join("-");
+        }).join(" ");
+      }
       function phoneDigits(p) { return String(p || "").replace(/\D/g, ""); }
       function waLink(phone, text) {
         var d = phoneDigits(phone);
@@ -1516,7 +1534,7 @@
         });
         return {
           id: editingId,
-          client: $("#in-client").value.trim(),
+          client: titleCaseName($("#in-client").value),
           phone: $("#in-phone").value.trim(),
           entryDate: $("#in-entry").value || todayStr(),
           items: items,
@@ -1601,7 +1619,24 @@
         $("#freewash-note").style.display = editingFree ? "" : "none";
         if (cb.checked && avail < 1) { cb.checked = false; updatePreview(); }
       }
-      document.getElementById("in-client").addEventListener("input", updatePointsZone);
+      // Al escribir, la primera letra de cada palabra se pone en
+      // mayúscula sola (sin tocar lo demás, para no pelear con el cursor).
+      document.getElementById("in-client").addEventListener("input", function () {
+        var inp = document.getElementById("in-client");
+        var start = inp.selectionStart, end = inp.selectionEnd;
+        var fixed = String(inp.value || "").replace(/(^|[\s-])([a-záéíóúñü])/g, function (m, sep, ch) { return sep + ch.toUpperCase(); });
+        if (fixed !== inp.value) {
+          inp.value = fixed;
+          try { inp.setSelectionRange(start, end); } catch (e) {}
+        }
+        updatePointsZone();
+      });
+      // Al salir del campo se aplica el formato completo (resto en minúscula).
+      document.getElementById("in-client").addEventListener("blur", function () {
+        var inp = document.getElementById("in-client");
+        inp.value = titleCaseName(inp.value);
+        updatePointsZone();
+      });
       $("#in-freewash").addEventListener("change", updatePreview);
 
       function resetForm() {
