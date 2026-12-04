@@ -1732,7 +1732,9 @@
           ctx.fillText("437 SHOE WASH", W / 2, 62);
         }
         ctx.font = "700 52px 'Barlow Condensed', sans-serif";
-        ctx.fillText("¡TU PEDIDO ESTÁ LISTO!", W / 2, portadaImg ? IMG_H + 62 : 122);
+        // El título cambia según el estado: recibido, pagado o listo
+        var ticketTitle = o.delivered ? "¡TU PEDIDO ESTÁ LISTO!" : (st === "paid" ? "¡TU PEDIDO ESTÁ PAGADO!" : "¡TU PEDIDO FUE RECIBIDO!");
+        ctx.fillText(ticketTitle, W / 2, portadaImg ? IMG_H + 62 : 122);
         ctx.font = "500 24px 'Barlow', sans-serif";
         ctx.fillStyle = "#d6f0fd";
         ctx.fillText("Folio #" + o.folio + " · " + fmtDate(o.entryDate), W / 2, portadaImg ? IMG_H + 96 : 152);
@@ -1741,11 +1743,11 @@
         ctx.fillStyle = "#102f49";
         ctx.font = "700 36px 'Barlow Condensed', sans-serif";
         ctx.fillText(o.client || "", 44, 226 + dy);
-        // Estado de entrega: el ticket es el aviso de "pedido listo" y
-        // dice si ya se entregó o si sigue esperando en el negocio
+        // Estado de entrega: si ya se entregó dice la fecha; si no,
+        // avisa que aún está en proceso
         ctx.font = "600 24px 'Barlow', sans-serif";
         ctx.fillStyle = o.delivered ? "#1e7a3c" : "#9a6a00";
-        ctx.fillText(o.delivered ? ("Entregado: " + fmtDate(o.deliveryDate)) : "Por entregar — tu pedido te espera en el negocio", 44, 258 + dy);
+        ctx.fillText(o.delivered ? ("Entregado: " + fmtDate(o.deliveryDate)) : "Por entregar — te avisamos cuando esté listo", 44, 258 + dy);
         var y = 292 + dy;
         ctx.font = "600 25px 'Barlow', sans-serif";
         ctx.fillStyle = "#5d7d90";
@@ -1874,9 +1876,17 @@
             ? " ¡Ya tienes " + pInfo2.available + " lavada(s) gratis disponible(s) para tu próximo pedido!"
             : " Llevas " + pInfo2.progress + " puntos; te faltan " + pInfo2.missing + " para tu lavada gratis.";
         }
-        var text = "¡Hola " + (o.client || "") + "! Tu pedido #" + o.folio + " de 437 Shoe Wash está listo. " +
-          (o.delivered ? "Ya quedó entregado. " : "Puedes pasar a recogerlo. ") +
-          (st === "paid" ? "Ya quedó pagado. ¡Gracias!" : "Tu $ a pagar es: " + money(saldo) + ".") + ptsTxt;
+        // El mensaje cambia según el estado: recibido, pagado o listo
+        var text;
+        if (o.delivered) {
+          text = "¡Hola " + (o.client || "") + "! Tu pedido #" + o.folio + " de 437 Shoe Wash está listo. Ya quedó entregado. " +
+            (st === "paid" ? "Ya quedó pagado. ¡Gracias!" : "Tu $ a pagar es: " + money(saldo) + ".") + ptsTxt;
+        } else if (st === "paid") {
+          text = "¡Hola " + (o.client || "") + "! Tu pedido #" + o.folio + " de 437 Shoe Wash ya quedó pagado. Aún está en proceso, te avisamos cuando esté listo para recogerlo. ¡Gracias!" + ptsTxt;
+        } else {
+          text = "¡Hola " + (o.client || "") + "! Tu pedido #" + o.folio + " de 437 Shoe Wash fue recibido. " +
+            (paid > 0 ? "Abonado " + money(paid) + ". " : "") + "Tu $ a pagar es: " + money(saldo) + "." + ptsTxt;
+        }
         cv.toBlob(function (blob) {
           if (!blob) { toast("No se pudo generar la imagen"); return; }
           var file = null;
