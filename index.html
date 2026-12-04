@@ -1610,18 +1610,38 @@
         if (eo && eo.freeWashUsed) bal += 10;
         return Math.max(0, Math.floor(bal / 10));
       }
+      // Teléfono del cliente: se pone solo desde sus pedidos anteriores y
+      // se quita solo si se cambia de cliente (para no mandar el WhatsApp
+      // al número equivocado). Si lo escribes o lo borras a mano, manda tú.
+      var autoPhoneFor = "";
+      var phoneClearedFor = "";
+      function syncPhoneField() {
+        var ph = $("#in-phone");
+        if (!ph) return;
+        var key = clientKey($("#in-client").value);
+        var cur = ph.value.trim();
+        if (cur && autoPhoneFor && key !== autoPhoneFor) {
+          ph.value = "";
+          autoPhoneFor = "";
+          cur = "";
+        }
+        if (!cur && key && phoneClearedFor !== key) {
+          var prevPhone = lastPhoneForClient(key);
+          if (prevPhone) { ph.value = prevPhone; autoPhoneFor = key; }
+        }
+        if (!key) { autoPhoneFor = ""; phoneClearedFor = ""; }
+      }
+      function onPhoneInput() {
+        var ph = $("#in-phone");
+        var v = ph ? ph.value.trim() : "";
+        autoPhoneFor = "";
+        phoneClearedFor = v ? "" : clientKey($("#in-client").value);
+      }
       function updatePointsZone() {
+        syncPhoneField();
         var zone = $("#points-zone");
         var cb = $("#in-freewash");
         var key = clientKey($("#in-client").value);
-        // Si el cliente ya tiene pedidos con teléfono, se pone solo para
-        // mandar por WhatsApp sin volver a escribirlo (nunca pisa lo que
-        // ya escribiste en el campo).
-        var ph = $("#in-phone");
-        if (ph && !ph.value.trim() && key) {
-          var prevPhone = lastPhoneForClient(key);
-          if (prevPhone) ph.value = prevPhone;
-        }
         var eo = editingId ? findOrder(editingId) : null;
         var editingFree = !!(eo && eo.freeWashUsed);
         var avail = freeWashAvailableForForm();
@@ -1660,6 +1680,8 @@
         inp.value = titleCaseName(inp.value);
         updatePointsZone();
       });
+      // Si el teléfono se escribe o se borra a mano, manda el usuario.
+      document.getElementById("in-phone").addEventListener("input", onPhoneInput);
       $("#in-freewash").addEventListener("change", updatePreview);
 
       function resetForm() {
