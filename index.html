@@ -365,8 +365,7 @@
             <div class="brandsub">WhatsApp 437-103-9663 · @437.shoewash</div>
             <button class="theme-btn" id="btn-theme" type="button" aria-label="Cambiar a modo oscuro"></button>
             <span class="top-sync">
-              <button class="btn green sm" id="btn-sync-top" type="button" title="Sincronizar ahora con el archivo">⟳ Sinc.</button>
-              <button class="btn green sm" id="btn-sync-exit-top" type="button" title="Salir: guardar todo en el archivo y avisar que ya puedes cerrar">Salir</button>
+              <button class="btn green sm" id="btn-sync-exit-top" type="button" title="Sincroniza y cierra: primero guarda todo en el archivo y luego cierra la pestaña">⟳ Sinc. y salir</button>
             </span>
           </div>
           <nav class="tabs" role="tablist" aria-label="Secciones del CRM">
@@ -3210,8 +3209,7 @@
       document.getElementById("btn-sync-link").addEventListener("click", linkSyncFile437);
       document.getElementById("btn-sync-create").addEventListener("click", createSyncFile437);
       document.getElementById("btn-sync-download").addEventListener("click", downloadSyncFile437);
-      /* El botón «Sinc.» de la barra superior hace lo mismo que
-         «Sincronizar ahora» de la tarjeta: vuelve a pedir el permiso
+      /* «Sincronizar ahora» de la tarjeta: vuelve a pedir el permiso
          del archivo y escribe lo pendiente. */
       function onSyncNowClick(btn) {
         btn.disabled = true;
@@ -3223,7 +3221,6 @@
         });
       }
       document.getElementById("btn-sync-now").addEventListener("click", function () { onSyncNowClick(this); });
-      document.getElementById("btn-sync-top").addEventListener("click", function () { onSyncNowClick(this); });
       document.getElementById("sync-file-input").addEventListener("change", function () {
         var f = this.files && this.files[0];
         this.value = "";
@@ -3231,9 +3228,14 @@
       });
       /* Salir: guardado inmediato de todos los cambios del día en el
          archivo de sincronización, sin esperar al debounce, con aviso
-         de que ya se puede cerrar la pestaña. El botón «Salir» de la
-         barra superior hace exactamente lo mismo que el de la tarjeta. */
-      function onExitClick(btn) {
+         de que ya se puede cerrar la pestaña. El botón «Sinc. y salir»
+         de la barra superior hace lo mismo y además intenta cerrar la
+         pestaña al terminar (cerrar = true); el de la tarjeta solo
+         avisa (cerrar = false). Ojo: Edge/Brave a veces no dejan que
+         una página cierre su propia pestaña; en ese caso el aviso
+         queda y se cierra a mano, pero lo importante (el guardado)
+         ya quedó hecho. */
+      function onExitClick(btn, cerrar) {
         if (!syncHandle) {
           toast("En este equipo no hay archivo vinculado: los cambios están guardados aquí, pero no en el archivo de sincronización");
           return;
@@ -3254,12 +3256,17 @@
             if (hasPending437()) { fallo(); return; }
             btn.textContent = old;
             btn.disabled = false;
-            toast("Cambios guardados, ya puedes cerrar la pestaña");
+            if (cerrar) {
+              toast("Cambios guardados, cerrando…");
+              window.close();
+            } else {
+              toast("Cambios guardados, ya puedes cerrar la pestaña");
+            }
           }).catch(function () { fallo(); });
         }).catch(function () { fallo(); });
       }
-      document.getElementById("btn-sync-exit").addEventListener("click", function () { onExitClick(this); });
-      document.getElementById("btn-sync-exit-top").addEventListener("click", function () { onExitClick(this); });
+      document.getElementById("btn-sync-exit").addEventListener("click", function () { onExitClick(this, false); });
+      document.getElementById("btn-sync-exit-top").addEventListener("click", function () { onExitClick(this, true); });
 
       /* Al volver a la pestaña: revisar (con freno de 15 s para no repetir) */
       document.addEventListener("visibilitychange", function () {
