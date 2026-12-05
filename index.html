@@ -731,11 +731,23 @@
       function weekdayOf(s) { var d = parseDate(s); return d ? d.getDay() : -1; }
       function clientKey(name) { return String(name || "").trim().toLowerCase().replace(/\s+/g, " "); }
       function phoneDigits(p) { return String(p || "").replace(/\D/g, ""); }
+      // En el celular wa.me abre la app directo; en la PC wa.me cae en la
+      // página intermedia de WhatsApp ("Abrir aplicación / Continuar en
+      // WhatsApp Web") con una pestaña nueva por cliente. En la PC se va
+      // directo a WhatsApp Web, que abre el chat sin esa pestaña.
+      function isMobileDevice() {
+        try {
+          if (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches) return true;
+        } catch (e) {}
+        return (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
+      }
       function waLink(phone, text) {
         var d = phoneDigits(phone);
         if (!d) return null;
         if (d.length === 10) d = "52" + d;
-        return "https://wa.me/" + d + (text ? "?text=" + encodeURIComponent(text) : "");
+        var enc = text ? encodeURIComponent(text) : "";
+        if (isMobileDevice()) return "https://wa.me/" + d + (text ? "?text=" + enc : "");
+        return "https://web.whatsapp.com/send?phone=" + d + (text ? "&text=" + enc : "");
       }
       function toast(msg) {
         var t = $("#toast");
@@ -1233,7 +1245,7 @@
         var wa = waLink(o.phone, "Hola " + (o.client || "") + ", te escribo de 437 Shoe Wash.");
         if (wa) {
           var a = el("a", "btn sm wa", "WhatsApp");
-          a.href = wa; a.target = "_blank"; a.rel = "noopener";
+          a.href = wa; a.target = "wa437"; a.rel = "noopener";
           actions.appendChild(a);
         }
         var btnEdit = el("button", "btn sm ghost", "Editar");
@@ -2015,7 +2027,7 @@
           downloadBlob(blob, "ticket-437-folio-" + o.folio + ".png");
           var wa = waLink(o.phone, text);
           if (wa) {
-            window.open(wa, "_blank");
+            window.open(wa, "wa437");
             toast("Ticket descargado: adjúntalo en WhatsApp");
           } else {
             // Sin teléfono: se copia el texto y se abre WhatsApp para
@@ -2026,7 +2038,7 @@
                 navigator.clipboard.writeText(text).catch(function () {});
               }
             } catch (e) {}
-            window.open("https://web.whatsapp.com/", "_blank");
+            window.open("https://web.whatsapp.com/", "wa437");
             toast("Sin teléfono registrado: texto copiado, elige el chat en WhatsApp, pega el texto y adjunta la imagen");
           }
         }, "image/png");
@@ -2100,7 +2112,7 @@
           var wa = waLink(c.phone, "Hola " + c.name + ", te escribo de 437 Shoe Wash.");
           if (wa) {
             var a = el("a", "btn sm wa", "WhatsApp " + (c.phone || ""));
-            a.href = wa; a.target = "_blank"; a.rel = "noopener";
+            a.href = wa; a.target = "wa437"; a.rel = "noopener";
             row.appendChild(a);
           } else {
             row.appendChild(el("span", "small muted", "Sin teléfono registrado"));
@@ -2108,7 +2120,7 @@
           var waPts = waLink(c.phone, pointsWaText(c.name, info));
           if (waPts) {
             var aPts = el("a", "btn sm wa", "Enviar puntos por WhatsApp");
-            aPts.href = waPts; aPts.target = "_blank"; aPts.rel = "noopener";
+            aPts.href = waPts; aPts.target = "wa437"; aPts.rel = "noopener";
             row.appendChild(aPts);
           }
           var bOrders = el("button", "btn sm", "Ver pedidos");
@@ -2159,7 +2171,7 @@
           var waPtsM = waLink(phone, pointsWaText(name, info));
           if (waPtsM) {
             var aPtsM = el("a", "btn wa block", "Enviar puntos por WhatsApp");
-            aPtsM.href = waPtsM; aPtsM.target = "_blank"; aPtsM.rel = "noopener";
+            aPtsM.href = waPtsM; aPtsM.target = "wa437"; aPtsM.rel = "noopener";
             aPtsM.style.marginTop = "0.9rem";
             box.appendChild(aPtsM);
           }
