@@ -2069,9 +2069,6 @@
           var bShare = el("button", "btn wa grow", "Enviar por WhatsApp");
           bShare.type = "button";
           bShare.addEventListener("click", function () { shareTicket(o, cv); });
-          var bFile = el("button", "btn", "Compartir imagen");
-          bFile.type = "button";
-          bFile.addEventListener("click", function () { shareTicketFile(o, cv); });
           var bDl = el("button", "btn", "Descargar");
           bDl.type = "button";
           bDl.addEventListener("click", function () {
@@ -2080,9 +2077,9 @@
           var bClose = el("button", "btn ghost", "Cerrar");
           bClose.type = "button";
           bClose.addEventListener("click", closeModal);
-          row.appendChild(bShare); row.appendChild(bFile); row.appendChild(bDl); row.appendChild(bClose);
+          row.appendChild(bShare); row.appendChild(bDl); row.appendChild(bClose);
           box.appendChild(row);
-          box.appendChild(el("p", "small muted", "Enviar por WhatsApp copia la imagen y abre el chat del cliente: en WhatsApp mantén presionado y pega, y ya queda en su chat para enviarla. Si el teléfono no deja copiar, se abre el menú de compartir. 'Compartir imagen' la manda ya adjunta por el menú."));
+          box.appendChild(el("p", "small muted", "Enviar por WhatsApp manda la foto ya adjunta por el menú de compartir: elige WhatsApp y el chat del cliente, y la foto ya queda en su chat para darle envío."));
         });
       }
       // El texto de WhatsApp del ticket, según el estado del pedido.
@@ -2121,71 +2118,40 @@
       // imagen (eso solo lo hace el menú de compartir del teléfono), así que
       // la imagen se adjunta a mano en el chat, desde la galería: es la más
       // reciente. Antes usaba el menú de compartir y no abría el chat.
-      // Copia la imagen del ticket al portapapeles (para pegarla en
-      // WhatsApp). Devuelve true si se copió, false si el navegador no deja.
-      function copyTicketImage(blob) {
-        try {
-          if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
-            return navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]).then(function () { return true; }, function () { return false; });
-          }
-        } catch (e) {}
-        return Promise.resolve(false);
-      }
-      // Manda la imagen ya adjunta por el menú de compartir del teléfono
-      // (ahí sí se puede adjuntar el archivo; por enlace no).
-      function shareBlobBySheet(o, blob, name, text) {
-        var file = null;
-        try { file = new File([blob], name, { type: "image/png" }); } catch (e) { file = null; }
-        if (file && navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
-          navigator.share({ files: [file], text: text }).catch(function () { /* cancelado */ });
-          return;
-        }
-        toast("No se pudo copiar ni compartir la imagen: se descargó, adjúntala en WhatsApp");
-      }
-      // "Enviar por WhatsApp": copia la imagen y abre DIRECTO el chat del
-      // cliente con el texto, para que la foto ya cargue en su chat y solo
-      // falte pegarla (mantener presionado > Pegar) y darle envío. Por
-      // enlace no se puede adjuntar la imagen, por eso se copia. La imagen
-      // también se descarga como respaldo, por si el pegado no jala. Si el
-      // navegador no deja copiar, se abre el menú de compartir, que sí
-      // adjunta la imagen.
+      // "Enviar por WhatsApp": manda la foto ya adjunta por el menú de
+      // compartir del teléfono, que es la única forma de que la imagen
+      // entre a WhatsApp. Ahí se elige WhatsApp y el chat del cliente, y
+      // la foto ya queda en su chat, solo para darle envío. El intento de
+      // copiar la imagen y pegarla no jaló en su celular: solo descargaba
+      // la foto y abría WhatsApp sin insertarla.
       function shareTicket(o, cv) {
         var text = ticketWaText(o);
         cv.toBlob(function (blob) {
           if (!blob) { toast("No se pudo generar la imagen"); return; }
-          var name = "ticket-437-folio-" + o.folio + ".png";
-          downloadBlob(blob, name);
-          copyTicketImage(blob).then(function (copied) {
-            if (copied) {
-              var wa = waLink(o.phone, text);
-              if (wa) {
-                window.open(wa, "wa437");
-                toast("Imagen copiada: en WhatsApp mantén presionado y pega");
-                return;
+          var file = null;
+          try { file = new File([blob], "ticket-437-folio-" + o.folio + ".png", { type: "image/png" }); } catch (e) { file = null; }
+          if (file && navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+            navigator.share({ files: [file], text: text }).catch(function () { /* cancelado */ });
+            return;
+          }
+          // Sin compartir archivos: descarga + WhatsApp con texto
+          downloadBlob(blob, "ticket-437-folio-" + o.folio + ".png");
+          var wa = waLink(o.phone, text);
+          if (wa) {
+            window.open(wa, "wa437");
+            toast("Ticket descargado: adjúntalo en WhatsApp");
+          } else {
+            // Sin teléfono: se copia el texto y se abre la aplicación de
+            // WhatsApp para elegir el chat a mano (el número no se puede
+            // buscar por nombre: WhatsApp no tiene directorio).
+            try {
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).catch(function () {});
               }
-              // Sin teléfono: se copia el texto y se abre la aplicación de
-              // WhatsApp para elegir el chat a mano (el número no se puede
-              // buscar por nombre: WhatsApp no tiene directorio).
-              try {
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                  navigator.clipboard.writeText(text).catch(function () {});
-                }
-              } catch (e) {}
-              window.open("whatsapp://send?text=" + encodeURIComponent(text), "wa437");
-              toast("Sin teléfono registrado: imagen copiada, elige el chat, pega y envía");
-              return;
-            }
-            shareBlobBySheet(o, blob, name, text);
-          });
-        }, "image/png");
-      }
-      // "Compartir imagen": manda el ticket ya adjunto por el menú de
-      // compartir del teléfono.
-      function shareTicketFile(o, cv) {
-        var text = ticketWaText(o);
-        cv.toBlob(function (blob) {
-          if (!blob) { toast("No se pudo generar la imagen"); return; }
-          shareBlobBySheet(o, blob, "ticket-437-folio-" + o.folio + ".png", text);
+            } catch (e) {}
+            window.open("whatsapp://send?text=" + encodeURIComponent(text), "wa437");
+            toast("Sin teléfono registrado: texto copiado, elige el chat en WhatsApp, pega el texto y adjunta la imagen");
+          }
         }, "image/png");
       }
       function downloadBlob(blob, name) {
