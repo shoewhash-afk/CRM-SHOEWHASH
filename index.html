@@ -155,6 +155,11 @@
       }
       .theme-btn:hover { background: rgba(255, 255, 255, 0.3); }
       .theme-btn svg { width: 20px; height: 20px; display: block; }
+      /* Botones de sincronización en la barra superior, junto al
+         cambio claro/oscuro: verdes y siempre a la vista para que
+         no se pase sincronizar al terminar el día. */
+      .top-sync { display: inline-flex; gap: 0.4rem; align-self: center; }
+      .top-sync .btn { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
       .tabs { display: flex; gap: 0.25rem; margin-top: 0.45rem; overflow-x: auto; scrollbar-width: none; }
       @media (max-width: 640px) { .tabs { flex-wrap: wrap; overflow-x: visible; } }
       .tabs::-webkit-scrollbar { display: none; }
@@ -359,13 +364,17 @@
             <div class="brand">437 <small>SHOE WASH</small></div>
             <div class="brandsub">WhatsApp 437-103-9663 · @437.shoewash</div>
             <button class="theme-btn" id="btn-theme" type="button" aria-label="Cambiar a modo oscuro"></button>
+            <span class="top-sync">
+              <button class="btn green sm" id="btn-sync-top" type="button" title="Sincronizar ahora con el archivo">⟳ Sinc.</button>
+              <button class="btn green sm" id="btn-sync-exit-top" type="button" title="Salir: guardar todo en el archivo y avisar que ya puedes cerrar">Salir</button>
+            </span>
           </div>
           <nav class="tabs" role="tablist" aria-label="Secciones del CRM">
             <button class="tab" role="tab" data-view="pedidos" aria-selected="true">Pedidos</button>
             <button class="tab" role="tab" data-view="nuevo" aria-selected="false">Nuevo pedido</button>
             <button class="tab" role="tab" data-view="clientes" aria-selected="false">Clientes</button>
             <button class="tab" role="tab" data-view="resumen" aria-selected="false">Resumen</button>
-            <button class="tab" role="tab" data-view="precios" aria-selected="false">Precios</button>
+            <button class="tab" role="tab" data-view="precios" aria-selected="false">Configuración</button>
           </nav>
         </div>
       </header>
@@ -531,7 +540,7 @@
             </div>
           </div>
         </section>
-        <footer class="syncfoot" id="sync-foot">🔄 Sincronización: vincula el archivo sincronizacion-crm-437.json del OneDrive del negocio (en Precios) para que el celular y la PC compartan los mismos datos.</footer>
+        <footer class="syncfoot" id="sync-foot">🔄 Sincronización: vincula el archivo sincronizacion-crm-437.json del OneDrive del negocio (en Configuración) para que el celular y la PC compartan los mismos datos.</footer>
       </main>
     </div>
 
@@ -3193,7 +3202,7 @@
           if (pill) { pill.textContent = "Sin vincular"; pill.className = "pill warn"; }
           if (nameEl) nameEl.textContent = "Sin archivo vinculado en este equipo";
           if (st) st.textContent = (last ? "Última vez que se pasó el archivo a mano: " + fmtSyncTime437(last) + ". " : "") + "Los datos se guardan en este equipo." + (pending ? " Hay cambios que aún no están en el archivo de sincronización." : "");
-          if (foot) foot.textContent = "🔄 Sincronización: vincula el archivo " + SYNC_FILE_NAME_437 + " del OneDrive del negocio (en Precios) para que el celular y la PC compartan los mismos datos.";
+          if (foot) foot.textContent = "🔄 Sincronización: vincula el archivo " + SYNC_FILE_NAME_437 + " del OneDrive del negocio (en Configuración) para que el celular y la PC compartan los mismos datos.";
         }
       }
 
@@ -3201,8 +3210,10 @@
       document.getElementById("btn-sync-link").addEventListener("click", linkSyncFile437);
       document.getElementById("btn-sync-create").addEventListener("click", createSyncFile437);
       document.getElementById("btn-sync-download").addEventListener("click", downloadSyncFile437);
-      document.getElementById("btn-sync-now").addEventListener("click", function () {
-        var btn = this;
+      /* El botón «Sinc.» de la barra superior hace lo mismo que
+         «Sincronizar ahora» de la tarjeta: vuelve a pedir el permiso
+         del archivo y escribe lo pendiente. */
+      function onSyncNowClick(btn) {
         btn.disabled = true;
         var old = btn.textContent;
         btn.textContent = "Sincronizando…";
@@ -3210,7 +3221,9 @@
           btn.textContent = "Sincronizado ✓";
           window.setTimeout(function () { btn.textContent = old; btn.disabled = false; }, 2000);
         });
-      });
+      }
+      document.getElementById("btn-sync-now").addEventListener("click", function () { onSyncNowClick(this); });
+      document.getElementById("btn-sync-top").addEventListener("click", function () { onSyncNowClick(this); });
       document.getElementById("sync-file-input").addEventListener("change", function () {
         var f = this.files && this.files[0];
         this.value = "";
@@ -3218,9 +3231,9 @@
       });
       /* Salir: guardado inmediato de todos los cambios del día en el
          archivo de sincronización, sin esperar al debounce, con aviso
-         de que ya se puede cerrar la pestaña. */
-      document.getElementById("btn-sync-exit").addEventListener("click", function () {
-        var btn = this;
+         de que ya se puede cerrar la pestaña. El botón «Salir» de la
+         barra superior hace exactamente lo mismo que el de la tarjeta. */
+      function onExitClick(btn) {
         if (!syncHandle) {
           toast("En este equipo no hay archivo vinculado: los cambios están guardados aquí, pero no en el archivo de sincronización");
           return;
@@ -3244,7 +3257,9 @@
             toast("Cambios guardados, ya puedes cerrar la pestaña");
           }).catch(function () { fallo(); });
         }).catch(function () { fallo(); });
-      });
+      }
+      document.getElementById("btn-sync-exit").addEventListener("click", function () { onExitClick(this); });
+      document.getElementById("btn-sync-exit-top").addEventListener("click", function () { onExitClick(this); });
 
       /* Al volver a la pestaña: revisar (con freno de 15 s para no repetir) */
       document.addEventListener("visibilitychange", function () {
