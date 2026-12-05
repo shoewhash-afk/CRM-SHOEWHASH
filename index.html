@@ -731,10 +731,11 @@
       function weekdayOf(s) { var d = parseDate(s); return d ? d.getDay() : -1; }
       function clientKey(name) { return String(name || "").trim().toLowerCase().replace(/\s+/g, " "); }
       function phoneDigits(p) { return String(p || "").replace(/\D/g, ""); }
-      // En el celular wa.me abre la app directo; en la PC wa.me cae en la
-      // página intermedia de WhatsApp ("Abrir aplicación / Continuar en
-      // WhatsApp Web") con una pestaña nueva por cliente. En la PC se va
-      // directo a WhatsApp Web, que abre el chat sin esa pestaña.
+      // En el celular wa.me abre la app directo. En la PC también se abre
+      // la aplicación de WhatsApp directo (whatsapp://), sin pasar por
+      // WhatsApp Web ni por la página intermedia de wa.me. La primera vez
+      // el navegador pregunta si se permite abrir WhatsApp: hay que darle
+      // que sí y que siempre.
       function isMobileDevice() {
         try {
           if (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches) return true;
@@ -747,7 +748,7 @@
         if (d.length === 10) d = "52" + d;
         var enc = text ? encodeURIComponent(text) : "";
         if (isMobileDevice()) return "https://wa.me/" + d + (text ? "?text=" + enc : "");
-        return "https://web.whatsapp.com/send?phone=" + d + (text ? "&text=" + enc : "");
+        return "whatsapp://send?phone=" + d + (text ? "&text=" + enc : "");
       }
       function toast(msg) {
         var t = $("#toast");
@@ -2030,15 +2031,15 @@
             window.open(wa, "wa437");
             toast("Ticket descargado: adjúntalo en WhatsApp");
           } else {
-            // Sin teléfono: se copia el texto y se abre WhatsApp para
-            // elegir el chat a mano (el número no se puede buscar por
-            // nombre: WhatsApp no tiene directorio).
+            // Sin teléfono: se copia el texto y se abre la aplicación de
+            // WhatsApp para elegir el chat a mano (el número no se puede
+            // buscar por nombre: WhatsApp no tiene directorio).
             try {
               if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(text).catch(function () {});
               }
             } catch (e) {}
-            window.open("https://web.whatsapp.com/", "wa437");
+            window.open("whatsapp://send?text=" + encodeURIComponent(text), "wa437");
             toast("Sin teléfono registrado: texto copiado, elige el chat en WhatsApp, pega el texto y adjunta la imagen");
           }
         }, "image/png");
