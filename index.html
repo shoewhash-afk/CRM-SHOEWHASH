@@ -2079,7 +2079,7 @@
           bClose.addEventListener("click", closeModal);
           row.appendChild(bShare); row.appendChild(bDl); row.appendChild(bClose);
           box.appendChild(row);
-          box.appendChild(el("p", "small muted", "Enviar por WhatsApp manda la foto ya adjunta por el menú de compartir: elige WhatsApp y el chat del cliente, y la foto ya queda en su chat para darle envío."));
+          box.appendChild(el("p", "small muted", "Enviar por WhatsApp abre directo el chat del número registrado: la foto se descarga y se copia; en WhatsApp mantén presionado y pega, o toca el clip y elige la foto que se acaba de descargar."));
         });
       }
       // El texto de WhatsApp del ticket, según el estado del pedido.
@@ -2118,32 +2118,25 @@
       // imagen (eso solo lo hace el menú de compartir del teléfono), así que
       // la imagen se adjunta a mano en el chat, desde la galería: es la más
       // reciente. Antes usaba el menú de compartir y no abría el chat.
-      // "Enviar por WhatsApp": manda la foto ya adjunta por el menú de
-      // compartir del teléfono, que es la única forma de que la imagen
-      // entre a WhatsApp. Ahí se elige WhatsApp y el chat del cliente, y
-      // la foto ya queda en su chat, solo para darle envío. El intento de
-      // copiar la imagen y pegarla no jaló en su celular: solo descargaba
-      // la foto y abría WhatsApp sin insertarla.
+      // "Enviar por WhatsApp": abre DIRECTO el chat del número
+      // registrado en la plataforma (wa.me en el cel, whatsapp:// en la
+      // PC). En WhatsApp no se guarda el nombre del cliente, solo el
+      // número, así que al elegir el chat a mano no se sabe cuál es el
+      // del cliente: por eso el chat se abre por el número registrado,
+      // sin elegir nada. La foto no se puede adjuntar por enlace: se
+      // descarga y se intenta copiar; en el chat ya abierto solo falta
+      // pegarla o adjuntarla con el clip (es la foto más reciente). El
+      // menú de compartir no sirve aquí porque obliga a elegir el chat
+      // por número.
       function shareTicket(o, cv) {
         var text = ticketWaText(o);
         cv.toBlob(function (blob) {
           if (!blob) { toast("No se pudo generar la imagen"); return; }
-          var file = null;
-          try { file = new File([blob], "ticket-437-folio-" + o.folio + ".png", { type: "image/png" }); } catch (e) { file = null; }
-          if (file && navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
-            navigator.share({ files: [file], text: text }).catch(function () { /* cancelado */ });
-            return;
-          }
-          // Sin compartir archivos: descarga + WhatsApp con texto
           downloadBlob(blob, "ticket-437-folio-" + o.folio + ".png");
           var wa = waLink(o.phone, text);
-          if (wa) {
-            window.open(wa, "wa437");
-            toast("Ticket descargado: adjúntalo en WhatsApp");
-          } else {
-            // Sin teléfono: se copia el texto y se abre la aplicación de
-            // WhatsApp para elegir el chat a mano (el número no se puede
-            // buscar por nombre: WhatsApp no tiene directorio).
+          if (!wa) {
+            // Sin teléfono registrado no hay chat al que abrirlo: se copia
+            // el texto y se abre WhatsApp para elegir el chat a mano.
             try {
               if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(text).catch(function () {});
@@ -2151,7 +2144,34 @@
             } catch (e) {}
             window.open("whatsapp://send?text=" + encodeURIComponent(text), "wa437");
             toast("Sin teléfono registrado: texto copiado, elige el chat en WhatsApp, pega el texto y adjunta la imagen");
+            return;
           }
+          var opened = false;
+          var openChat = function () {
+            if (opened) return;
+            opened = true;
+            window.open(wa, "wa437");
+          };
+          // Intento de copiar la imagen: si el navegador lo permite, en
+          // el chat solo falta mantener presionado y pegar. Si no, la
+          // foto ya quedó descargada: en el chat toca el clip y elige la
+          // foto más reciente.
+          if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
+            var item = null;
+            try { item = new ClipboardItem({ "image/png": blob }); } catch (e) { item = null; }
+            if (item) {
+              navigator.clipboard.write([item]).then(function () {
+                openChat();
+                toast("Imagen copiada: en el chat mantén presionado y pega. Si no sale, toca el clip y elige la foto que se descargó");
+              }, function () {
+                openChat();
+                toast("Foto descargada: en el chat del cliente toca el clip y elige la foto que se acaba de descargar");
+              });
+              return;
+            }
+          }
+          openChat();
+          toast("Foto descargada: en el chat del cliente toca el clip y elige la foto que se acaba de descargar");
         }, "image/png");
       }
       function downloadBlob(blob, name) {
