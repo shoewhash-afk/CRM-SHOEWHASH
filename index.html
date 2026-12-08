@@ -261,7 +261,8 @@
       .field input:focus, .field select:focus, .field textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
       .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
       .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; }
-      @media (max-width: 640px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+      .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8rem; }
+      @media (max-width: 640px) { .grid2, .grid3 { grid-template-columns: 1fr; } .grid4 { grid-template-columns: repeat(2, 1fr); } }
       .stat {
         background: var(--surface-2); border-radius: 12px; padding: 0.7rem 0.85rem;
       }
@@ -270,6 +271,10 @@
       .stat .v.green { color: var(--green); }
       .stat .v.red { color: var(--red); }
       .stat .v.accent { color: var(--accent-strong); }
+      .stat .v.amber { color: var(--amber); }
+      .stat.border-blue { box-shadow: inset 0 0 0 2px var(--accent); }
+      .stat.border-green { box-shadow: inset 0 0 0 2px var(--green); }
+      .stat.border-amber { box-shadow: inset 0 0 0 2px var(--amber); }
       .empty {
         text-align: center; padding: 2.2rem 1rem; color: var(--muted);
         border: 1.5px dashed var(--line); border-radius: var(--radius); background: var(--surface);
@@ -2524,8 +2529,9 @@
         var recogido = Math.max(0, Math.round((enCaja - cajaInicio) * 100) / 100);
         var queda = Math.round((enCaja - recogido) * 100) / 100;
 
-        var g3 = el("div", "grid3");
-        g3.appendChild(statBox("Cobrado hoy", money(cobrado), "green"));
+        var g3 = el("div", "grid4");
+        g3.appendChild(statBox("Total caja hoy", money(enCaja), "amber", "border-amber"));
+        g3.appendChild(statBox("Cobrado hoy", money(cobrado), "green", "border-green"));
         g3.appendChild(statBox("Pedidos de hoy", String(ordersToday.length) + " · " + money(totalToday), "accent"));
         g3.appendChild(statBox("Por cobrar (de hoy)", money(dueToday), dueToday > 0 ? "red" : ""));
         corte.appendChild(g3);
@@ -2658,8 +2664,8 @@
         }
         return card;
       }
-      function statBox(k, v, cls) {
-        var d = el("div", "stat");
+      function statBox(k, v, cls, boxCls) {
+        var d = el("div", "stat" + (boxCls ? " " + boxCls : ""));
         d.appendChild(el("div", "k", k));
         d.appendChild(el("div", "v " + (cls || ""), v));
         return d;
