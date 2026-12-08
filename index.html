@@ -2052,6 +2052,115 @@
         ctx.fillText("WhatsApp 437-103-9663 · Instagram @437.shoewash", W / 2, H - 30);
         return cv;
       }
+      // Etiqueta interna en blanco y negro para la térmica de 80 mm:
+      // se pega en el pedido para encontrarlo rápido: nombre del cliente
+      // en grande, folio, fecha de ingreso, productos con sus servicios,
+      // total y lo que falta por pagar. No es el ticket del cliente (ese
+      // sigue siendo el digital de WhatsApp).
+      function drawLabelBW(o) {
+        var paid = paidAmount(o);
+        var saldo = Math.max(0, Math.round((o.total - paid) * 100) / 100);
+        var W = 720;
+        var itemLines = o.items || [];
+        var ticketItems = itemLines.map(function (it) {
+          return { item: it, services: servicesOfItem(o, it).map(svcName) };
+        });
+        var svcCount = ticketItems.reduce(function (a, t) { return a + t.services.length; }, 0);
+        var cv = document.createElement("canvas");
+        var ctx = cv.getContext("2d");
+        // Nombre del cliente en grande: se parte en renglones y se achica
+        // solo si no cabe en dos renglones (nombres largos).
+        var maxW = W - 88;
+        var nameSize = 72;
+        var nameLines = [];
+        var words = String(o.client || "SIN NOMBRE").split(/\s+/);
+        while (nameSize >= 40) {
+          ctx.font = "700 " + nameSize + "px 'Barlow Condensed', sans-serif";
+          nameLines = [];
+          var cur = "";
+          words.forEach(function (w) {
+            var t = cur ? cur + " " + w : w;
+            if (ctx.measureText(t).width <= maxW || !cur) cur = t;
+            else { nameLines.push(cur); cur = w; }
+          });
+          if (cur) nameLines.push(cur);
+          if (nameLines.length <= 2) break;
+          nameSize -= 8;
+        }
+        var H = 408 + nameLines.length * 84 + itemLines.length * 44 + svcCount * 32;
+        cv.width = W; cv.height = H;
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "#000000";
+        ctx.textAlign = "center";
+        ctx.font = "700 30px 'Barlow Condensed', sans-serif";
+        ctx.fillText("437 SHOE WASH", W / 2, 52);
+        ctx.font = "700 56px 'Barlow Condensed', sans-serif";
+        ctx.fillText("FOLIO #" + o.folio, W / 2, 116);
+        var y = 116;
+        ctx.font = "700 " + nameSize + "px 'Barlow Condensed', sans-serif";
+        nameLines.forEach(function (ln) { y += 84; ctx.fillText(ln, W / 2, y); });
+        ctx.textAlign = "left";
+        ctx.font = "600 30px 'Barlow', sans-serif";
+        y += 52;
+        ctx.fillText("Ingreso: " + fmtDate(o.entryDate), 44, y);
+        y += 30;
+        ctx.strokeStyle = "#000000"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(44, y); ctx.lineTo(W - 44, y); ctx.stroke();
+        y += 40;
+        ctx.font = "600 26px 'Barlow', sans-serif";
+        ctx.fillStyle = "#555555";
+        ctx.fillText("PRODUCTOS", 44, y);
+        ticketItems.forEach(function (t) {
+          var it = t.item;
+          y += 44;
+          var label = (TYPE_DEFS[it.type] ? TYPE_DEFS[it.type].label : it.type);
+          ctx.font = "700 30px 'Barlow', sans-serif";
+          ctx.fillStyle = "#000000";
+          ctx.fillText(label + " — " + (it.brand || "Sin marca/color"), 44, y);
+          ctx.font = "500 26px 'Barlow', sans-serif";
+          ctx.fillStyle = "#333333";
+          t.services.forEach(function (s) { y += 32; ctx.fillText("• " + s, 60, y); });
+        });
+        y += 34;
+        ctx.strokeStyle = "#000000"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(44, y); ctx.lineTo(W - 44, y); ctx.stroke();
+        y += 52;
+        ctx.font = "700 48px 'Barlow Condensed', sans-serif"; ctx.fillStyle = "#000000";
+        ctx.fillText("TOTAL", 44, y);
+        ctx.textAlign = "right";
+        ctx.fillText(money(o.total), W - 44, y);
+        ctx.textAlign = "left";
+        y += 44;
+        ctx.font = "700 34px 'Barlow', sans-serif";
+        if (saldo <= 0) {
+          ctx.fillText("✓ PAGADO", 44, y);
+        } else if (paid > 0) {
+          ctx.fillText("Abonado " + money(paid) + " · A pagar " + money(saldo), 44, y);
+        } else {
+          ctx.fillText("A pagar: " + money(saldo), 44, y);
+        }
+        return cv;
+      }
+      // Imprimir la etiqueta interna en la térmica de 80 mm: se dibuja
+      // en B/N, se pasa a imagen y se manda a un iframe oculto con ancho
+      // de 72 mm, que es el ancho imprimible del papel de 80 mm. Al
+      // imprimir sale el diálogo y ahí se elige la impresora; no se
+      // imprime nada más de la página.
+      function printLabelBW(o) {
+        var cv = drawLabelBW(o);
+        cv.toBlob(function (blob) {
+          if (!blob) { toast("No se pudo generar la imagen para imprimir"); return; }
+          var url = URL.createObjectURL(blob);
+          var fr = document.createElement("iframe");
+          fr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
+          document.body.appendChild(fr);
+          var doc = fr.contentDocument || fr.contentWindow.document;
+          doc.open();
+          doc.write("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Etiqueta 437 #" + o.folio + "</title><style>@page{size:80mm auto;margin:0}body{margin:0}img{display:block;width:72mm}</style></head><body><img src=\"" + url + "\" onload=\"setTimeout(function(){window.print()},100)\"></body></html>");
+          doc.close();
+          window.setTimeout(function () { URL.revokeObjectURL(url); if (fr.parentNode) fr.parentNode.removeChild(fr); }, 60000);
+        }, "image/png");
+      }
       var lastTicketBlob = null, lastTicketName = "";
       function openTicket(id) {
         var o = findOrder(id);
@@ -2074,12 +2183,15 @@
           bDl.addEventListener("click", function () {
             cv.toBlob(function (b) { downloadBlob(b, "ticket-437-folio-" + o.folio + ".png"); });
           });
+          var bPrint = el("button", "btn", "Imprimir");
+          bPrint.type = "button";
+          bPrint.addEventListener("click", function () { printLabelBW(o); });
           var bClose = el("button", "btn ghost", "Cerrar");
           bClose.type = "button";
           bClose.addEventListener("click", closeModal);
-          row.appendChild(bShare); row.appendChild(bDl); row.appendChild(bClose);
+          row.appendChild(bShare); row.appendChild(bDl); row.appendChild(bPrint); row.appendChild(bClose);
           box.appendChild(row);
-          box.appendChild(el("p", "small muted", "Enviar por WhatsApp abre directo el chat del número registrado: la foto se descarga y se copia; en WhatsApp mantén presionado y pega, o toca el clip y elige la foto que se acaba de descargar."));
+          box.appendChild(el("p", "small muted", "Enviar por WhatsApp abre directo el chat del número registrado: la foto se descarga y se copia; en WhatsApp mantén presionado y pega, o toca el clip y elige la foto que se acaba de descargar. Imprimir saca la etiqueta interna en blanco y negro para pegarla en el pedido: nombre del cliente en grande, folio, fecha de ingreso, productos y total."));
         });
       }
       // El texto de WhatsApp del ticket, según el estado del pedido.
