@@ -1283,11 +1283,13 @@
           btnCobrar.type = "button";
           btnCobrar.addEventListener("click", function () { cobrarPedido(o.id); });
           actions.appendChild(btnCobrar);
-          var btnAbono = el("button", "btn sm", "Abonos");
-          btnAbono.type = "button";
-          btnAbono.addEventListener("click", function () { openAbonos(o.id); });
-          actions.appendChild(btnAbono);
         }
+        // Abonos siempre visible: en un pedido ya pagado es la única vía
+        // para quitar un cobro marcado por error y volverlo a POR PAGAR.
+        var btnAbono = el("button", "btn sm", "Abonos");
+        btnAbono.type = "button";
+        btnAbono.addEventListener("click", function () { openAbonos(o.id); });
+        actions.appendChild(btnAbono);
         if (!isDelivered(o)) {
           var btnListo = el("button", "btn sm" + (o.ready ? " ghost" : " orange"), o.ready ? "Quitar listo" : "Marcar listo");
           btnListo.type = "button";
