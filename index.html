@@ -15,6 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script src="https://cdn.jsdelivr.net/npm/qz-tray@2/qz-tray.js"></script>
     <script>
       /* Tema guardado en este equipo: se aplica antes de pintar para no parpadear.
          Sin elección guardada, manda el modo del sistema (prefers-color-scheme). */
@@ -2171,8 +2172,93 @@
           doc.open();
           doc.write("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Etiqueta 437 #" + o.folio + "</title><style>@page{size:80mm auto;margin:0}body{margin:0}img{display:block;width:72mm}</style></head><body><img src=\"" + url + "\" onload=\"setTimeout(function(){window.print()},100)\"></body></html>");
           doc.close();
-          window.setTimeout(function () { URL.revokeObjectURL(url); if (fr.parentNode) fr.parentNode.removeChild(fr); }, 60000);
+          window.setTimeout(function () { URL.revokeObjectURL(url); if (fr.parentNode) fr.parentNode.removeChild(fr); }, 300000);
         }, "image/png");
+      }
+      // --- QZ Tray: etiqueta interna directa a la térmica de 80 mm ---
+      // Sin firma (gratuito): la primera vez QZ Tray pide Allow en la PC.
+      // La impresora elegida se recuerda en localStorage (437qzPrinter).
+      // Si QZ Tray no conecta, se cae al camino del navegador
+      // (printLabelBW) para no dejar al negocio sin impresión.
+      function qzPlain(s) {
+        return String(s == null ? "" : s)
+          .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^\x20-\x7E\x1B\x1D\n]/g, "");
+      }
+      function qzLabelEscPos(o) {
+        var paid = paidAmount(o);
+        var saldo = Math.max(0, Math.round((o.total - paid) * 100) / 100);
+        var items = (o.items || []).map(function (it) {
+          return { item: it, services: servicesOfItem(o, it).map(svcName) };
+        });
+        var ESC = "\x1B", GS = "\x1D", s = "";
+        s += ESC + "@";
+        s += ESC + "a" + "\x01" + ESC + "E" + "\x01";
+        s += GS + "!" + "\x11" + "437 SHOE WASH\n";
+        s += GS + "!" + "\x22" + "FOLIO #" + o.folio + "\n";
+        var client = qzPlain(o.client || "SIN NOMBRE");
+        // Nombre en grande: triple si cabe (16 letras), doble si es
+        // más largo (24), y doble alto para nombres muy largos.
+        if (client.length <= 16) s += GS + "!" + "\x22";
+        else if (client.length <= 24) s += GS + "!" + "\x11";
+        else s += GS + "!" + "\x01";
+        s += client + "\n";
+        s += GS + "!" + "\x00" + ESC + "E" + "\x00" + ESC + "a" + "\x00";
+        s += "Ingreso: " + qzPlain(fmtDate(o.entryDate)) + "\n";
+        s += "------------------------------------------------\n";
+        s += "PRODUCTOS\n";
+        items.forEach(function (t) {
+          var it = t.item;
+          var label = (TYPE_DEFS[it.type] ? TYPE_DEFS[it.type].label : it.type);
+          s += ESC + "E" + "\x01" + GS + "!" + "\x01";
+          s += qzPlain(label + " - " + (it.brand || "Sin marca/color")) + "\n";
+          s += GS + "!" + "\x00" + ESC + "E" + "\x00";
+          t.services.forEach(function (sv) { s += "* " + qzPlain(sv) + "\n"; });
+        });
+        s += "------------------------------------------------\n";
+        s += ESC + "E" + "\x01" + GS + "!" + "\x22" + "TOTAL " + money(o.total) + "\n";
+        var dueLine;
+        if (saldo <= 0) dueLine = "PAGADO";
+        else if (paid > 0) dueLine = "Abonado " + money(paid) + " - A pagar " + money(saldo);
+        else dueLine = "A pagar: " + money(saldo);
+        s += (dueLine.length <= 24 ? GS + "!" + "\x11" : GS + "!" + "\x01") + dueLine + "\n";
+        s += GS + "!" + "\x00" + ESC + "E" + "\x00" + ESC + "d" + "\x04";
+        s += GS + "V" + "\x42" + "\x00"; // corte parcial
+        return s;
+      }
+      var qzReady = false;
+      function qzInit() {
+        if (typeof qz === "undefined" || qzReady) return;
+        qzReady = true;
+        qz.security.setCertificatePromise(function (resolve) { resolve(); });
+        if (qz.security.setSignatureAlgorithm) qz.security.setSignatureAlgorithm("SHA512");
+        qz.security.setSignaturePromise(function () {
+          return function (resolve) { resolve(); };
+        });
+      }
+      function printLabelQZ(o) {
+        qzInit();
+        if (typeof qz === "undefined" || !qz.websocket) { printLabelBW(o); return; }
+        var data = [{ type: "raw", format: "plain", data: qzLabelEscPos(o) }];
+        var connect = qz.websocket.isActive() ? Promise.resolve()
+          : qz.websocket.connect();
+        connect.then(function () {
+          var saved = null;
+          try { saved = localStorage.getItem("437qzPrinter"); } catch (e) {}
+          return qz.printers.find().then(function (printers) {
+            var chosen = printers.filter(function (p) { return p === saved; })[0]
+              || printers.filter(function (p) { return p === "POS-80"; })[0]
+              || printers.filter(function (p) { return p.indexOf("POS-80") === 0; })[0]
+              || printers[0];
+            if (!chosen) throw new Error("Sin impresora");
+            try { localStorage.setItem("437qzPrinter", chosen); } catch (e) {}
+            return qz.print(qz.configs.create(chosen), data);
+          });
+        }).then(function () {
+          toast("Etiqueta enviada a la térmica");
+        }).catch(function () {
+          printLabelBW(o); // respaldo: camino por el navegador
+        });
       }
       var lastTicketBlob = null, lastTicketName = "";
       function openTicket(id) {
@@ -2198,13 +2284,13 @@
           });
           var bPrint = el("button", "btn", "Imprimir");
           bPrint.type = "button";
-          bPrint.addEventListener("click", function () { printLabelBW(o); });
+          bPrint.addEventListener("click", function () { printLabelQZ(o); });
           var bClose = el("button", "btn ghost", "Cerrar");
           bClose.type = "button";
           bClose.addEventListener("click", closeModal);
           row.appendChild(bShare); row.appendChild(bDl); row.appendChild(bPrint); row.appendChild(bClose);
           box.appendChild(row);
-          box.appendChild(el("p", "small muted", "Enviar por WhatsApp abre directo el chat del número registrado: la foto se descarga y se copia; en WhatsApp mantén presionado y pega, o toca el clip y elige la foto que se acaba de descargar. Imprimir saca la etiqueta interna en blanco y negro para pegarla en el pedido: nombre del cliente en grande, folio, fecha de ingreso, productos y total."));
+          box.appendChild(el("p", "small muted", "Enviar por WhatsApp abre directo el chat del número registrado: la foto se descarga y se copia; en WhatsApp mantén presionado y pega, o toca el clip y elige la foto que se acaba de descargar. Imprimir manda la etiqueta interna directo a la térmica para pegarla en el pedido: nombre del cliente en grande, folio, fecha de ingreso, productos y total."));
         });
       }
       // El texto de WhatsApp del ticket, según el estado del pedido.
