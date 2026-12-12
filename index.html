@@ -2236,6 +2236,16 @@
           return function (resolve) { resolve(); };
         });
       }
+      function qzFindAndPrint(data) {
+        return qz.printers.find().then(function (printers) {
+          var chosen = printers.filter(function (p) { return p === "POS-80"; })[0]
+            || printers.filter(function (p) { return p.indexOf("POS-80") === 0; })[0]
+            || printers[0];
+          if (!chosen) throw new Error("Sin impresora");
+          try { localStorage.setItem("437qzPrinter", chosen); } catch (e) {}
+          return qz.print(qz.configs.create(chosen), data);
+        });
+      }
       function printLabelQZ(o) {
         qzInit();
         if (typeof qz === "undefined" || !qz.websocket) { printLabelBW(o); return; }
@@ -2245,15 +2255,15 @@
         connect.then(function () {
           var saved = null;
           try { saved = localStorage.getItem("437qzPrinter"); } catch (e) {}
-          return qz.printers.find().then(function (printers) {
-            var chosen = printers.filter(function (p) { return p === saved; })[0]
-              || printers.filter(function (p) { return p === "POS-80"; })[0]
-              || printers.filter(function (p) { return p.indexOf("POS-80") === 0; })[0]
-              || printers[0];
-            if (!chosen) throw new Error("Sin impresora");
-            try { localStorage.setItem("437qzPrinter", chosen); } catch (e) {}
-            return qz.print(qz.configs.create(chosen), data);
-          });
+          if (saved) {
+            // Impresora ya conocida: imprimir directo sin buscarla,
+            // para que QZ Tray no pida permiso en cada etiqueta.
+            return qz.print(qz.configs.create(saved), data).catch(function () {
+              try { localStorage.removeItem("437qzPrinter"); } catch (e) {}
+              return qzFindAndPrint(data);
+            });
+          }
+          return qzFindAndPrint(data);
         }).then(function () {
           toast("Etiqueta enviada a la térmica");
         }).catch(function () {
