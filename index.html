@@ -2305,6 +2305,75 @@
           t.services.forEach(function (sv) { s += "* " + qzPlain(sv) + "\n"; });
         });
       }
+      var qzReady = false;
+      // Certificado propio del CRM: con el .crt agregado en el Site
+      // Manager de QZ Tray (una vez por PC), imprime sin pedir Allow.
+      var QZ_CERT = `-----BEGIN CERTIFICATE-----
+MIIDVTCCAj2gAwIBAgIUNu9BBf3ok1NHT/a8nKAJ1iaOV80wDQYJKoZIhvcNAQEL
+BQAwOjEgMB4GA1UEAwwXc2hvZXdoYXNoLWFmay5naXRodWIuaW8xFjAUBgNVBAoM
+DTQzNyBTaG9lIFdhc2gwHhcNMjYxMjEyMjIxNDE1WhcNMzYxMjA5MjIxNDE1WjA6
+MSAwHgYDVQQDDBdzaG9ld2hhc2gtYWZrLmdpdGh1Yi5pbzEWMBQGA1UECgwNNDM3
+IFNob2UgV2FzaDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAK1c6LGK
+ymThjQ9tk6Ay38Ply1lVtqk13cTd2qC9Pe2pJRD8FjmdcxcZTi1f11tJ0r8FAGfH
+Bj1xusGbb4SJ996edQde5gxCrEx7rSTtwP6rIlSe5Dbl1McohFCBnphI7MiuRyLO
+DWADY7g4X9nrK8+Dr2Djc7zY8qPzLASR0guQhd8Gv6uB7YQeXDlUfPwnmCS13l1e
+eeExGMUl+d5g9gxBRiAvZ0/8vCdjII+t8h+IEb4FUH/KJZ4SrCO8zWfnRqq8ogzX
+1JYpODrktF2yIGOUKBivYYxmTuNL8JvbKmkXglyoIakBGHwzSdh4R2fwwZifVFSk
+KkCU4Gb1gnCPU6MCAwEAAaNTMFEwHQYDVR0OBBYEFLiNa1haINjleK4HjadVgL7k
+tGqmMB8GA1UdIwQYMBaAFLiNa1haINjleK4HjadVgL7ktGqmMA8GA1UdEwEB/wQF
+MAMBAf8wDQYJKoZIhvcNAQELBQADggEBAHshbb78cNW5aDFFpeqI6gWEKwr9Gz3l
+0iWX/IvFIgyywHKQaDH1iVtOz7JJn5sicxdptE4Z95OJVLKrlHK2WEF9hKq0sBNg
+VsMqviUXNrZz9+VQ9xPcOgjCwO+UIadTKgk8shBg2qIkpqnGgHY7t/l6aJE4PG9Y
+vIDaQfGwYVT8OvKfH/WUSkN+GyKEWvc1IDFtWoIH6xuht6q95Moe5EG2ru8W1OfT
+Rz8S4V0/tFiQS+txfadS4Dsj7US+e7iUPaZsnxETPjwVrFP3wyMJyaZXbYhYCeSP
+1ulZHgNl9E0ZxqcFRn9i5I9iFMBSn9//s6NrlAE3yD4gSkpiR6xVuuY=
+-----END CERTIFICATE-----`;
+      var QZ_KEY = `-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCtXOixispk4Y0P
+bZOgMt/D5ctZVbapNd3E3dqgvT3tqSUQ/BY5nXMXGU4tX9dbSdK/BQBnxwY9cbrB
+m2+EiffennUHXuYMQqxMe60k7cD+qyJUnuQ25dTHKIRQgZ6YSOzIrkcizg1gA2O4
+OF/Z6yvPg69g43O82PKj8ywEkdILkIXfBr+rge2EHlw5VHz8J5gktd5dXnnhMRjF
+JfneYPYMQUYgL2dP/LwnYyCPrfIfiBG+BVB/yiWeEqwjvM1n50aqvKIM19SWKTg6
+5LRdsiBjlCgYr2GMZk7jS/Cb2yppF4JcqCGpARh8M0nYeEdn8MGYn1RUpCpAlOBm
+9YJwj1OjAgMBAAECggEATYH25P20zFKNIwMuF9b29RoFhszMDC3xlyVLLEc/a0SO
+tl/GPf8XaBHfwmiRm5ZPWyjMzBkOwKTaxtmMC7k1cTnt/5wdhQjACLfYquSDPzja
+8fNR+/tYXKxQL8Ar3FDqUDSeyEBQeYc6a7AEpqS+YxowbER0x89E+CjtmqNpQdKe
+sdfbgyiySEaIK4AVJ+K6KOx3hAtmLFZL0OYMmWtB2jFpLKD9Ep1SNvfeTCdIV/c2
+1Vo2L7pHTDabu+0B6Gb2AjLZ7456yrUwePW55paEGANIhs8gcjI4JCWbusncgKMT
+z/Biz08x0D12aUtQPk0JOHYatUIvvj4ReUbyc1moyQKBgQDzm4fmf6m14eXzs+OJ
+v4A7SvkVq8O4sQ46vvN1AROXQm6QhgbXsLiOpcI26p/6x+zaVnEQs8SgrX91xU9P
+wV+LJWMlB5zkSnT940X0WwM03TtH9CZ0fzfeIwVBDqH4/xp+HtzIpWzr4YdjLeEj
+Dap7YURBwO8MxqZpyuDgQgX9aQKBgQC2Lpd2PLNvUcwihQu8AYSekb9U0qhTZE0Q
+30VEy8JtStUEYkMAf+R6Wt2sFDPHuR2dQ9OhvoTM6mhSmRTwGRL4qDLSRMaKZNK9
+kBBpXMWRuaFgEeAkMUyHJBTnMcj1a8q2o4Sh2Ca4QODeO51hQxIhoT3auOJyg7/N
+G5yWu9BLKwKBgBw2eQjC5D7CSMVuof2EBi/XwP03hVVQfBtlngCA/WnZMcDfJM+6
+EcXDgLind5utp8qplDKg/za0oTxce5D7DjupOtBBD3SJAv+cYK+qErb+oCz3I7T+
+PtQlLiiYrz2NHd5ZaKx8LB8tYWalG5vZq1LasvMCiyzpnMBH1L9kJhlxAoGBAJ9I
+1TyXjfsCdYyo7r2ORjmuDK9JD8r5ozfhPlsMHA4ao2yVzSceqtEfqTjO4Qb6nx3l
+M5/zR4EyYcv19AyIn8Gwrd6SK1TNGkSLNQ4qAsOKncG1X1fFkreFoJETQjTx7ecJ
+yOkIZ7IpZ3JmhQ+I6M1mgQI/LB4bexMF1T8lLtTJAoGADeSEyPT8hDfMonICRxc7
+l4079rVKdfcwVoyx4vGluAZdv+Iezy4o+f86fyxjzJYqVxxiiYqqpt/5Ziscg5z1
+7Zv9RN6ACxu0zqGJvXBrpb1iZReXqQrMqz1hGRAT8nmLF15HfHMic6QPV9J6q2Wv
+00ntTNrYS9WOnCg2SvtQv6c=
+-----END PRIVATE KEY-----`;
+      var qzKeyPromise = null;
+      function qzSign(toSign) {
+        if (!qzKeyPromise) {
+          var der = atob(QZ_KEY.replace(/-----[^-]+-----/g, "").replace(/\s+/g, ""));
+          var bytes = new Uint8Array(der.length);
+          for (var i = 0; i < der.length; i++) bytes[i] = der.charCodeAt(i);
+          qzKeyPromise = crypto.subtle.importKey("pkcs8", bytes.buffer,
+            { name: "RSASSA-PKCS1-v1_5", hash: "SHA-512" }, false, ["sign"]);
+        }
+        return qzKeyPromise.then(function (k) {
+          return crypto.subtle.sign("RSASSA-PKCS1-v1_5", k,
+            new TextEncoder().encode(toSign));
+        }).then(function (sig) {
+          var b = new Uint8Array(sig), bin = "";
+          for (var i = 0; i < b.length; i++) bin += String.fromCharCode(b[i]);
+          return btoa(bin);
+        });
+      }
       function qzInit() {
         if (typeof qz === "undefined" || qzReady) return;
         qzReady = true;
