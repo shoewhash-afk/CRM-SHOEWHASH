@@ -5281,6 +5281,16 @@ var qz = (function() {
           s += GS + "!" + "\x00" + ESC + "E" + "\x00";
           t.services.forEach(function (sv) { s += "* " + qzPlain(sv) + "\n"; });
         });
+        s += "------------------------------------------------\n";
+        s += ESC + "E" + "\x01" + GS + "!" + "\x22" + "TOTAL " + money(o.total) + "\n";
+        var dueLine;
+        if (saldo <= 0) dueLine = "PAGADO";
+        else if (paid > 0) dueLine = "Abonado " + money(paid) + " - A pagar " + money(saldo);
+        else dueLine = "A pagar: " + money(saldo);
+        s += (dueLine.length <= 24 ? GS + "!" + "\x11" : GS + "!" + "\x01") + dueLine + "\n";
+        s += GS + "!" + "\x00" + ESC + "E" + "\x00" + ESC + "d" + "\x04";
+        s += GS + "V" + "\x42" + "\x00"; // corte parcial
+        return s;
       }
       var qzReady = false;
       // Certificado propio del CRM: con el .crt agregado en el Site
@@ -5373,7 +5383,7 @@ l4079rVKdfcwVoyx4vGluAZdv+Iezy4o+f86fyxjzJYqVxxiiYqqpt/5Ziscg5z1
       function printLabelQZ(o) {
         qzInit();
         if (typeof qz === "undefined" || !qz.websocket) { toast("QZ no cargó en el navegador"); setTimeout(function () { printLabelBW(o); }, 2500); return; }
-        var data = [qzLabelEscPos(o)]; // texto crudo directo, QZ lo toma como comando
+        var data = [{ type: "raw", format: "plain", data: qzLabelEscPos(o) }];
         var connect = qz.websocket.isActive() ? Promise.resolve()
           : qz.websocket.connect();
         connect.then(function () {
