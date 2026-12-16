@@ -2395,7 +2395,7 @@ l4079rVKdfcwVoyx4vGluAZdv+Iezy4o+f86fyxjzJYqVxxiiYqqpt/5Ziscg5z1
       }
       function printLabelQZ(o) {
         qzInit();
-        if (typeof qz === "undefined" || !qz.websocket) { printLabelBW(o); return; }
+        if (typeof qz === "undefined" || !qz.websocket) { toast("QZ no cargó en el navegador"); setTimeout(function () { printLabelBW(o); }, 2500); return; }
         var data = [{ type: "raw", format: "plain", data: qzLabelEscPos(o) }];
         var connect = qz.websocket.isActive() ? Promise.resolve()
           : qz.websocket.connect();
@@ -2413,8 +2413,9 @@ l4079rVKdfcwVoyx4vGluAZdv+Iezy4o+f86fyxjzJYqVxxiiYqqpt/5Ziscg5z1
           return qzFindAndPrint(data);
         }).then(function () {
           toast("Etiqueta enviada a la térmica");
-        }).catch(function () {
-          printLabelBW(o); // respaldo: camino por el navegador
+        }).catch(function (e) {
+          toast("QZ no conectó: " + ((e && e.message) || e || "error"));
+          setTimeout(function () { printLabelBW(o); }, 2500); // respaldo: camino por el navegador
         });
       }
       var lastTicketBlob = null, lastTicketName = "";
