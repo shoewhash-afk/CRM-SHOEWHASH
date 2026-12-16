@@ -5373,9 +5373,9 @@ l4079rVKdfcwVoyx4vGluAZdv+Iezy4o+f86fyxjzJYqVxxiiYqqpt/5Ziscg5z1
       function printLabelQZ(o) {
         qzInit();
         if (typeof qz === "undefined" || !qz.websocket) { toast("QZ no cargó en el navegador"); setTimeout(function () { printLabelBW(o); }, 2500); return; }
-        var data = [{ type: "raw", format: "plain", data: qzLabelEscPos(o) }]; // formato probado 12 dic con QZ Tray de la PC
+        var data = [qzLabelEscPos(o)]; // texto crudo directo, QZ lo toma como comando
         var connect = qz.websocket.isActive() ? Promise.resolve()
-          : qz.websocket.connect({ retries: 5, delay: 1 });
+          : qz.websocket.connect();
         connect.then(function () {
           var saved = null;
           try { saved = localStorage.getItem("437qzPrinter"); } catch (e) {}
