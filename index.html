@@ -3393,10 +3393,18 @@ var qz = (function() {
         <section class="view active" id="view-pedidos">
           <div class="searchbar">
             <input type="search" id="q" placeholder="Buscar por cliente, folio, marca o teléfono…" aria-label="Buscar pedidos" />
-            <button class="chip" id="f-all" aria-pressed="true">Todos</button>
-            <button class="chip" id="f-due" aria-pressed="false">Por cobrar</button>
-            <button class="chip" id="f-paid" aria-pressed="false">Pagados</button>
-            <button class="chip" id="f-undel" aria-pressed="false">Por entregar</button>
+            <div class="item-type-wrap" id="filter-wrap" style="flex:0 0 200px">
+              <button class="item-type" id="filter-toggle" type="button" aria-haspopup="listbox" aria-expanded="false">
+                <span id="filter-label">Filtrar: Todos</span><span aria-hidden="true">▾</span>
+              </button>
+              <div class="item-type-panel" id="filter-panel" role="listbox" hidden>
+                <button class="item-type-opt" id="f-all" type="button" data-filter="all" aria-selected="true">Todos</button>
+                <button class="item-type-opt" id="f-due" type="button" data-filter="due" aria-selected="false">Por cobrar</button>
+                <button class="item-type-opt" id="f-paid" type="button" data-filter="paid" aria-selected="false">Pagados</button>
+                <button class="item-type-opt" id="f-undel" type="button" data-filter="undel" aria-selected="false">Por entregar</button>
+                <button class="item-type-opt" id="f-deliv-today" type="button" data-filter="delivToday" aria-selected="false">Entregados hoy</button>
+              </div>
+            </div>
             <button class="btn primary" id="btn-new-1" type="button">+ Nuevo pedido</button>
           </div>
           <div id="orders-list"></div>
@@ -3729,6 +3737,7 @@ var qz = (function() {
       }
 
       var state = loadState();
+
       var editingId = null;
       var orderFilter = "all";
       var lastSavedOrderId = null;
@@ -4182,6 +4191,7 @@ var qz = (function() {
           if (orderFilter === "due" && st === "paid") return false;
           if (orderFilter === "paid" && st !== "paid") return false;
           if (orderFilter === "undel" && isDelivered(o)) return false;
+          if (orderFilter === "delivToday" && !(o.items || []).some(function (it) { return it.delivered && it.deliveredDate === todayStr(); })) return false;
           if (!q) return true;
           var hay = (o.client + " " + (o.phone || "") + " #" + o.folio + " " +
             (o.items || []).map(function (i) { return itemTypeLabel(i) + " " + (i.brand || ""); }).join(" ") + " " +
@@ -4321,14 +4331,31 @@ var qz = (function() {
       $("#q").addEventListener("input", renderOrders);
       function setFilter(f, btn) {
         orderFilter = f;
-        ["f-all", "f-due", "f-paid", "f-undel"].forEach(function (id) { document.getElementById(id).setAttribute("aria-pressed", "false"); });
-        btn.setAttribute("aria-pressed", "true");
+        ["f-all", "f-due", "f-paid", "f-undel", "f-deliv-today"].forEach(function (id) { document.getElementById(id).setAttribute("aria-selected", "false"); });
+        if (btn) {
+          btn.setAttribute("aria-selected", "true");
+          $("#filter-label").textContent = "Filtrar: " + btn.textContent.trim();
+        }
+        $("#filter-panel").hidden = true;
+        $("#filter-toggle").setAttribute("aria-expanded", "false");
         renderOrders();
       }
-      $("#f-all").addEventListener("click", function () { setFilter("all", this); });
-      $("#f-due").addEventListener("click", function () { setFilter("due", this); });
-      $("#f-paid").addEventListener("click", function () { setFilter("paid", this); });
-      $("#f-undel").addEventListener("click", function () { setFilter("undel", this); });
+      $("#filter-toggle").addEventListener("click", function (e) {
+        e.stopPropagation();
+        var panel = $("#filter-panel");
+        panel.hidden = !panel.hidden;
+        this.setAttribute("aria-expanded", panel.hidden ? "false" : "true");
+      });
+      ["f-all", "f-due", "f-paid", "f-undel", "f-deliv-today"].forEach(function (id) {
+        document.getElementById(id).addEventListener("click", function () { setFilter(this.getAttribute("data-filter"), this); });
+      });
+      document.addEventListener("click", function (e) {
+        var wrap = $("#filter-wrap");
+        if (wrap && !wrap.contains(e.target)) {
+          $("#filter-panel").hidden = true;
+          $("#filter-toggle").setAttribute("aria-expanded", "false");
+        }
+      });
 
       function findOrder(id) {
         for (var i = 0; i < state.orders.length; i++) if (state.orders[i].id === id) return state.orders[i];
@@ -5614,8 +5641,7 @@ l4079rVKdfcwVoyx4vGluAZdv+Iezy4o+f86fyxjzJYqVxxiiYqqpt/5Ziscg5z1
           bOrders.type = "button";
           bOrders.addEventListener("click", function () {
             $("#q").value = c.name;
-            orderFilter = "all";
-            ["f-all", "f-due", "f-paid", "f-undel"].forEach(function (fid, i) { document.getElementById(fid).setAttribute("aria-pressed", i === 0 ? "true" : "false"); });
+            setFilter("all", document.getElementById("f-all"));
             showView("pedidos");
           });
           row.appendChild(bOrders);
